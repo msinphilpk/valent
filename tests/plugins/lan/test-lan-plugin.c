@@ -292,20 +292,37 @@ test_lan_service_incoming_broadcast (LanTestFixture *fixture,
                                          &tls_stream);
   valent_test_await_pointer (&tls_stream);
 
+  /* The service emits ::channel as soon as the handshake completes, which may
+   * be while the identity exchange below is still being awaited.
+   */
+  g_signal_connect (fixture->service,
+                    "channel",
+                    G_CALLBACK (on_channel),
+                    &fixture->channel);
+
   valent_packet_get_int (peer_identity, "protocolVersion", &protocol_version);
   if (protocol_version >= VALENT_NETWORK_PROTOCOL_V8)
     {
+      g_autoptr (JsonNode) secure_identity = NULL;
+      gboolean identity_sent = FALSE;
+
+      /* Both operations must complete before the stream is handed to the
+       * endpoint channel, otherwise its first read may fail with
+       * G_IO_ERROR_PENDING while the identity read is still outstanding.
+       */
       VALENT_TEST_CHECK ("The service exchanges identity packets over TLS");
       valent_packet_to_stream (g_io_stream_get_output_stream (tls_stream),
                                fixture->peer_identity,
                                NULL,
-                               NULL,
-                               NULL);
+                               (GAsyncReadyCallback)valent_packet_to_stream_cb,
+                               &identity_sent);
       valent_packet_from_stream (g_io_stream_get_input_stream (tls_stream),
                                  IDENTITY_BUFFER_MAX,
                                  NULL,
-                                 NULL,
-                                 NULL);
+                                 (GAsyncReadyCallback)valent_packet_from_stream_cb,
+                                 &secure_identity);
+      valent_test_await_boolean (&identity_sent);
+      valent_test_await_pointer (&secure_identity);
     }
 
   peer_certificate = g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (tls_stream));
@@ -320,10 +337,6 @@ test_lan_service_incoming_broadcast (LanTestFixture *fixture,
                                     NULL);
 
   VALENT_TEST_CHECK ("The service creates channels for successful connections");
-  g_signal_connect (fixture->service,
-                    "channel",
-                    G_CALLBACK (on_channel),
-                    &fixture->channel);
   valent_test_await_pointer (&fixture->channel);
 
   g_signal_handlers_disconnect_by_data (fixture->service, &fixture->channel);
@@ -435,20 +448,37 @@ test_lan_service_outgoing_broadcast (LanTestFixture *fixture,
                                          &tls_stream);
   valent_test_await_pointer (&tls_stream);
 
+  /* The service emits ::channel as soon as the handshake completes, which may
+   * be while the identity exchange below is still being awaited.
+   */
+  g_signal_connect (fixture->service,
+                    "channel",
+                    G_CALLBACK (on_channel),
+                    &fixture->channel);
+
   valent_packet_get_int (peer_identity, "protocolVersion", &protocol_version);
   if (protocol_version >= VALENT_NETWORK_PROTOCOL_V8)
     {
+      g_autoptr (JsonNode) secure_identity = NULL;
+      gboolean identity_sent = FALSE;
+
+      /* Both operations must complete before the stream is handed to the
+       * endpoint channel, otherwise its first read may fail with
+       * G_IO_ERROR_PENDING while the identity read is still outstanding.
+       */
       VALENT_TEST_CHECK ("The service exchanges identity packets over TLS");
       valent_packet_to_stream (g_io_stream_get_output_stream (tls_stream),
                                fixture->peer_identity,
                                NULL,
-                               NULL,
-                               NULL);
+                               (GAsyncReadyCallback)valent_packet_to_stream_cb,
+                               &identity_sent);
       valent_packet_from_stream (g_io_stream_get_input_stream (tls_stream),
                                  IDENTITY_BUFFER_MAX,
                                  NULL,
-                                 NULL,
-                                 NULL);
+                                 (GAsyncReadyCallback)valent_packet_from_stream_cb,
+                                 &secure_identity);
+      valent_test_await_boolean (&identity_sent);
+      valent_test_await_pointer (&secure_identity);
     }
 
   peer_certificate = g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (tls_stream));
@@ -463,10 +493,6 @@ test_lan_service_outgoing_broadcast (LanTestFixture *fixture,
                                     NULL);
 
   VALENT_TEST_CHECK ("The service creates channels for successful connections");
-  g_signal_connect (fixture->service,
-                    "channel",
-                    G_CALLBACK (on_channel),
-                    &fixture->channel);
   valent_test_await_pointer (&fixture->channel);
 
   g_signal_handlers_disconnect_by_data (fixture->service, &fixture->channel);
