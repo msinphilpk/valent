@@ -183,6 +183,58 @@ test_share_plugin_text (ValentTestFixture *fixture,
   json_node_unref (packet);
 }
 
+static gboolean
+download_dir_has_text_file (GFile *dir)
+{
+  g_autoptr (GFileEnumerator) iter = NULL;
+  GFileInfo *info = NULL;
+
+  iter = g_file_enumerate_children (dir,
+                                    G_FILE_ATTRIBUTE_STANDARD_NAME,
+                                    G_FILE_QUERY_INFO_NONE,
+                                    NULL,
+                                    NULL);
+  if (iter == NULL)
+    return FALSE;
+
+  while (g_file_enumerator_iterate (iter, &info, NULL, NULL, NULL) && info)
+    {
+      if (g_str_has_suffix (g_file_info_get_name (info), ".txt"))
+        return TRUE;
+    }
+
+  return FALSE;
+}
+
+static void
+test_share_plugin_save (ValentTestFixture *fixture,
+                        gconstpointer      user_data)
+{
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
+  g_autoptr (GFile) dir = NULL;
+  g_autofree char *text = NULL;
+  unsigned int attempts = 0;
+
+  valent_test_fixture_connect (fixture);
+  dir = g_file_new_for_path (valent_get_user_directory (G_USER_DIRECTORY_DOWNLOAD));
+  g_file_make_directory_with_parents (dir, NULL, NULL);
+
+  VALENT_TEST_CHECK ("Plugin action `share.save` saves text to a file");
+  g_assert_true (g_action_group_has_action (actions, "share.save"));
+  text = g_uuid_string_random ();
+  g_action_group_activate_action (actions,
+                                  "share.save",
+                                  g_variant_new_string (text));
+
+  while (!download_dir_has_text_file (dir) && attempts++ < 100)
+    valent_test_await_timeout (50);
+
+  g_assert_true (download_dir_has_text_file (dir));
+
+  /* Allow the completion callback to run, which previously aborted */
+  valent_test_await_timeout (100);
+}
+
 static void
 test_share_plugin_uri (ValentTestFixture *fixture,
                        gconstpointer      user_data)
@@ -361,6 +413,12 @@ main (int   argc,
               ValentTestFixture, path,
               valent_test_fixture_init,
               test_share_plugin_text,
+              valent_test_fixture_clear);
+
+  g_test_add ("/plugins/share/save",
+              ValentTestFixture, path,
+              valent_test_fixture_init,
+              test_share_plugin_save,
               valent_test_fixture_clear);
 
   g_test_add ("/plugins/share/uri",

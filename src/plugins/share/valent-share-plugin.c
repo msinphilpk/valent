@@ -724,7 +724,7 @@ share_save_action_cb (GFile        *file,
                       GAsyncResult *result,
                       gpointer      user_data)
 {
-  ValentSharePlugin *self = VALENT_SHARE_PLUGIN (user_data);
+  g_autoptr (ValentSharePlugin) self = VALENT_SHARE_PLUGIN (user_data);
   g_autoptr (GNotification) notification = NULL;
   g_autoptr (GIcon) icon = NULL;
   g_autoptr (GFile) parent = NULL;
@@ -816,7 +816,7 @@ share_save_action (GSimpleAction *action,
                                        G_FILE_CREATE_REPLACE_DESTINATION,
                                        NULL,
                                        (GAsyncReadyCallback)share_save_action_cb,
-                                       NULL);
+                                       g_object_ref (self));
 }
 
 /**
