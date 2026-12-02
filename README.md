@@ -1,11 +1,6 @@
-[![Flatpak](https://img.shields.io/badge/Flatpak-nightly-blue)](https://valent.andyholmes.ca/valent.flatpakref)
-[![API](https://img.shields.io/badge/API-unstable-yellow)](https://valent.andyholmes.ca/documentation)
-[![Coverage](https://valent.andyholmes.ca/coverage/badge.svg)](https://valent.andyholmes.ca/coverage)
-[![Translated](https://hosted.weblate.org/widget/valent/application/svg-badge.svg)](https://hosted.weblate.org/engage/valent/)
+# valent-ms
 
-# Valent
-
-**Connect, Control and Sync Devices**
+**Connect, Control and Sync Devices, on any desktop**
 
 Securely connect your devices to open files and links where you need them, get
 notifications when you need them, stay in control of your media and more.
@@ -20,30 +15,55 @@ Features:
 * Execute custom commands
 * More…
 
-Valent is an implementation of the [KDE Connect] protocol, built on [GNOME]
-platform libraries.
+valent-ms is a fork of [Valent], an implementation of the [KDE Connect]
+protocol built on [GNOME] platform libraries. The fork's goal is a production
+release that works equally well outside GNOME (KDE Plasma, Sway, Hyprland,
+Niri, XFCE and others). See [ROADMAP.md](ROADMAP.md) for the plan.
+
+valent-ms installs alongside upstream Valent: it has its own app ID
+(`io.github.msinphilpk.ValentMS`), settings and paired devices. Devices
+paired with Valent need to be paired again.
 
 ## Status
 
 This project is currently in alpha. It generally works as intended, but is still
 missing some features and may contain bugs.
 
-If that's okay with you, there is a [nightly Flatpak] that you can try out. It
-includes the nightly Flatpak repository, so you'll get updates along with your
-other applications.
+## Building
 
-## Related
+Build and install the Flatpak with [flatpak-builder]:
 
-[![Valent (GNOME Shell Extension)](https://gh-card.dev/repos/andyholmes/gnome-shell-extension-valent.svg)](https://github.com/andyholmes/gnome-shell-extension-valent) [![Valent (Plugin Template)](https://gh-card.dev/repos/andyholmes/valent-plugin-example.svg)](https://github.com/andyholmes/valent-plugin-example)
+```sh
+git submodule update --init
+flatpak-builder --user --install --force-clean _flatpak \
+    build-aux/flatpak/io.github.msinphilpk.ValentMS.json
+flatpak run io.github.msinphilpk.ValentMS
+```
+
+Or build natively with Meson:
+
+```sh
+meson setup _build
+meson compile -C _build
+meson install -C _build   # installs the `valent-ms` binary
+```
+
+Run the CI locally before contributing; see [CONTRIBUTING.md](CONTRIBUTING.md)
+and [build-aux/ci/README.md](build-aux/ci/README.md).
+
+## Reporting Issues
+
+Report bugs in valent-ms at <https://github.com/msinphilpk/valent/issues>, and
+security issues privately as described in [SECURITY.md](.github/SECURITY.md).
+Please don't report problems with this fork to upstream Valent.
 
 ## Acknowledgements
 
+valent-ms is based on [Valent], developed by Andy Holmes and contributors.
+
 The [KDE Connect] project is developed and maintained by Albert Vaka, et al.
 
-Translation services for Valent are provided courtesy of [Weblate].
-
+[flatpak-builder]: https://docs.flatpak.org/en/latest/flatpak-builder.html
 [GNOME]: https://www.gnome.org
 [KDE Connect]: https://kdeconnect.kde.org
-[nightly Flatpak]: https://valent.andyholmes.ca/valent.flatpakref
-[Albert Vaka, et al]: https://kdeconnect.kde.org/get-involved.html
-[Weblate]: https://weblate.org
+[Valent]: https://github.com/andyholmes/valent

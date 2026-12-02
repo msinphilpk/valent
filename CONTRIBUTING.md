@@ -1,9 +1,9 @@
 # Contributing
 
-Thanks for thinking about contributing to Valent!
+Thanks for thinking about contributing to valent-ms!
 
-Valent is an implementation of the KDE Connect protocol, built on GNOME platform
-libraries. It is written entirely in C, with support for plugins written in
+valent-ms is a fork of [Valent], an implementation of the KDE Connect protocol,
+built on GNOME platform libraries. It is written entirely in C, with support for plugins written in
 C/C++, Python3 or Vala.
 
 The project primarily targets Linux systems running GNOME Shell or Phosh, but
@@ -18,7 +18,7 @@ missing some features and may contain bugs. Before reporting an issue, please
 verify it has not been fixed in the `main` branch.
 
 * If you confirm a problem exists, open a [new issue]
-* To request a feature, start a [new discussion]
+* To request a feature, open a [new discussion] (an issue)
 * To report a security vulnerability, report a [new vulnerability]
 
 
@@ -34,10 +34,7 @@ if any of this is unfamiliar, since this can be fixed up before merging.
 
 ## Submitting a Translation
 
-The easiest way to contribute a translation is through [Weblate], which
-provides a web interface for translators.
-
-To contribute a translation directly, open a pull request that adds your locale
+To contribute a translation, open a pull request that adds your locale
 to the [`LINGUAS`] file and your translated `.po` file to the [`po/`] directory.
 
 
@@ -47,7 +44,7 @@ This projects follows most of the conventions of a typical GNOME project
 including coding style, documentation and introspection, with an emphasis on
 automated testing.
 
-If developing with GNOME Builder, select the `ca.andyholmes.Valent.Devel.json`
+If developing with GNOME Builder, select the `io.github.msinphilpk.ValentMS.Devel.json`
 build configuration.
 
 
@@ -89,9 +86,13 @@ rules, whenever it makes sense.
 
 ### Testing
 
-Valent has a thorough test suite that includes sanitizers, ABI compliance and
-linters for licensing, spelling and more. All relevant tests must pass before
+valent-ms has a thorough test suite that includes sanitizers, static analysis
+and linters for licensing, spelling and more. All relevant tests must pass before
 your contribution will be reviewed for merging.
+
+The CI runs locally in Podman; see [`build-aux/ci/README.md`](build-aux/ci/README.md).
+Run `build-aux/ci/run.sh` before opening a pull request, or install it as a
+pre-push hook with `build-aux/ci/install-hook.sh`.
 
 
 ## Licensing
@@ -113,11 +114,11 @@ already distributed under an acceptable open source license.
 [`glib-init.c`]: https://gitlab.gnome.org/GNOME/glib/blob/main/glib/glib-init.c
 [GObject-Introspection annotations]: https://gi.readthedocs.io/en/latest/annotations/giannotations.html
 [Conventional Commits]: https://www.conventionalcommits.org
-[new discussion]: https://github.com/andyholmes/valent/discussions/new?category=feature-request
-[new issue]: https://github.com/andyholmes/valent/issues/new
-[new vulnerability]: https://github.com/andyholmes/valent/security/advisories/new
-[Weblate]: https://hosted.weblate.org/engage/valent/
-[`LINGUAS`]: https://github.com/andyholmes/valent/blob/main/po/LINGUAS
-[`po/`]: https://github.com/andyholmes/valent/tree/main/po
+[new discussion]: https://github.com/msinphilpk/valent/issues/new
+[new issue]: https://github.com/msinphilpk/valent/issues/new
+[new vulnerability]: https://github.com/msinphilpk/valent/security/advisories/new
+[Valent]: https://github.com/andyholmes/valent
+[`LINGUAS`]: https://github.com/msinphilpk/valent/blob/main/po/LINGUAS
+[`po/`]: https://github.com/msinphilpk/valent/tree/main/po
 [GNOME C Coding Style]: https://developer.gnome.org/documentation/guidelines/programming/coding-style.html
 

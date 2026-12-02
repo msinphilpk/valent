@@ -9,15 +9,15 @@
          xmlns:gnome="http://api.gnome.org/doap-extensions#"
          xmlns="http://usefulinc.com/ns/doap#">
 
-  <name xml:lang="en">Valent</name>
+  <name xml:lang="en">valent-ms</name>
   <shortname>valent</shortname>
   <description xml:lang="en">Securely connect your devices to open files and links where you need them, get notifications when you need them, stay in control of your media and more.</description>
   <shortdesc xml:lang="en">Connect, control and sync devices</shortdesc>
 
   <category rdf:resource="http://api.gnome.org/doap-extensions#apps" />
 
-  <bug-database rdf:resource="https://github.com/andyholmes/valent/issues/" />
-  <homepage rdf:resource="https://valent.andyholmes.ca" />
+  <bug-database rdf:resource="https://github.com/msinphilpk/valent/issues/" />
+  <homepage rdf:resource="https://github.com/msinphilpk/valent" />
   <license rdf:resource="http://usefulinc.com/doap/licenses/gpl" />
   <programming-language>C</programming-language>
 

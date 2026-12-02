@@ -14,11 +14,13 @@ encouraged to report it in a responsible manner.
 
 ## Reporting a Vulnerability
 
-Please send vulnerability reports to <valent@andyholmes.ca>. Reports sent to
-this address will be redirected to my personal e-mail, but will ensure they
-are given a high-priority and not end up in a spam folder.
+Please report vulnerabilities privately through GitHub's
+[private vulnerability reporting] for this repository, rather than in a public
+issue.
 
-I'll respond to any report as soon as possible, but please allow me a reasonable
-amount of time to review the matter. I may need additional details, but I will
-extend you the same courtesy and give you time to respond.
+You'll get a response as soon as possible; please allow a reasonable amount of
+time to review the report before disclosing it. If a vulnerability also
+affects upstream [Valent], it will be reported there too.
 
+[private vulnerability reporting]: https://github.com/msinphilpk/valent/security/advisories/new
+[Valent]: https://github.com/andyholmes/valent

@@ -19,23 +19,35 @@ commits since 2026-03-15).
 | Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
 | DE independence | Incomplete. Clipboard sync works in the background only on GNOME (Mutter); input needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
 | Sandbox | The Flatpak has `--socket=session-bus` and `--talk-name=org.freedesktop.Flatpak` (host command execution), so the sandbox protects very little. |
-| Identity | App ID, bug URLs, security contact, Flatpak repo and signing all point at upstream (`ca.andyholmes.Valent`). |
+| Identity | Renamed to `valent-ms` / `io.github.msinphilpk.ValentMS` (see below). |
 
 ## Fork identity (decided 2026-12-02)
 
 This project is run as a separate fork of `andyholmes/valent`, not as
 upstream contributions.
 
-* **App ID:** `io.github.msinphilpk.<Name>`. It also names the D-Bus service,
-  GSettings schema and Flatpak. The new name is still to be chosen.
-* **Branding:** the user-visible name changes. The `libvalent` library and
-  code symbols keep their names so upstream fixes still merge cleanly.
+* **Name:** `valent-ms`: the display name, binary, gettext domain, and
+  data/config/plugin directory name.
+* **App ID:** `io.github.msinphilpk.ValentMS` (`.Devel` for development
+  builds). It also names the D-Bus service, GSettings schemas and Flatpak.
+  Hyphens aren't allowed in the last part of an app ID, hence `ValentMS`.
+  Settings live under `/io/github/msinphilpk/valentms/`.
+* **Kept from upstream:** the `libvalent` library, the `Valent-1` GIR
+  namespace, C symbols, internal resource paths (`/ca/andyholmes/Valent/`)
+  and the messages ontology IRI, so upstream fixes still merge cleanly.
 * **No migration:** the fork does not import upstream Valent's config,
-  certificate or pairings. Users pair their devices again, and the two apps
-  can be installed side by side.
-* **Still to change:** bug and security contacts, `PACKAGE_URL`, the README,
-  the metainfo, the Flatpak repo and signing key, and the CI image
-  (`ghcr.io/msinphilpk/...`).
+  certificate or pairings. Users pair their devices again.
+* **Side by side:** the Flatpaks are fully separate. Native packages still
+  conflict with upstream on the shared library and developer files
+  (`libvalent-1.so`, `Valent-1` typelib/GIR, headers, pkg-config, VAPI).
+  Packages should declare a conflict, or a later change can install
+  `libvalent` privately.
+* **Done:** bug, homepage and security links (GitHub private vulnerability
+  reporting), README, CONTRIBUTING, metainfo, plugin metadata, Flatpak
+  manifests.
+* **Still to do:** a Flatpak repo and signing key, enabling private
+  vulnerability reporting in the GitHub repo settings, and possibly a
+  distinct icon (the fork still uses Valent's artwork).
 * **Upstream fixes:** keep merging from `andyholmes/valent`, and offer
   general bug fixes back upstream where that's useful.
 
