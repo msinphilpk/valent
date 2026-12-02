@@ -382,8 +382,10 @@ handshake_fiber (gpointer user_data)
       goto fail;
     }
 
-  if (protocol_version > VALENT_NETWORK_PROTOCOL_MAX ||
-      protocol_version < VALENT_NETWORK_PROTOCOL_MIN)
+  /* Newer peers are expected to remain backwards compatible, so only reject
+   * versions older than the minimum supported (as other implementations do).
+   */
+  if (protocol_version < VALENT_NETWORK_PROTOCOL_MIN)
     {
       g_set_error (&error,
                    G_IO_ERROR,
