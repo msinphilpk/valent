@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+
+# SPDX-License-Identifier: CC0-1.0
+# SPDX-FileCopyrightText: No rights reserved
+
+# Git pre-push hook: run the local CI pipeline on each revision being pushed.
+#
+# Install:  build-aux/ci/install-hook.sh
+# Skip:     git push --no-verify   (or VALENT_CI_SKIP=1 git push)
+# Stages:   VALENT_CI_STAGES="lint build test" (the default)
+
+set -uo pipefail
+
+if [ -n "${VALENT_CI_SKIP:-}" ]; then
+    echo "valent-ci: skipped (VALENT_CI_SKIP is set)"
+    exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)" || exit 1
+ZERO="0000000000000000000000000000000000000000"
+read -r -a STAGES <<< "${VALENT_CI_STAGES:-lint build test}"
+STATUS=0
+
+# stdin: <local ref> <local sha> <remote ref> <remote sha>
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    # Deleting a remote branch: nothing to test
+    [ "${local_sha}" = "${ZERO}" ] && continue
+
+    args=(--rev "${local_sha}")
+
+    # Updating an existing branch: only lint the commits being added
+    if [ "${remote_sha}" != "${ZERO}" ] && \
+       git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+        args+=(--base "${remote_sha}")
+    fi
+
+    "${ROOT}/build-aux/ci/run.sh" "${args[@]}" "${STAGES[@]}" < /dev/null || STATUS=1
+done
+
+if [ "${STATUS}" -ne 0 ]; then
+    echo "valent-ci: push blocked; fix the failures or use 'git push --no-verify'"
+fi
+
+exit "${STATUS}"
