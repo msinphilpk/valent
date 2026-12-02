@@ -9,6 +9,48 @@ Status as of 2026-12-02. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
+## Session log and next steps
+
+### 2026-12-02 (session 1): where we stopped
+
+Branches, stacked; **nothing pushed**, and `main` is still upstream's
+`df82168b`:
+
+| Branch | On top of | Contents |
+| --- | --- | --- |
+| `fork/stabilize` | `main` | 4 bug fixes (#1086, #1067, #1068, #1071), the roadmap, test fixes (dbusmock pipes, LAN race) and the local CI (`build-aux/ci/`) |
+| `fork/rename` | `fork/stabilize` | rename to `valent-ms` / `io.github.msinphilpk.ValentMS`, and updated docs |
+
+State: the local CI (lint, build, test) passes on `fork/rename`, with all 70
+test suites. The pre-push hook is installed in this clone. `test-sms-plugin`
+is a known pre-existing flake; the CI retries it once and reports it.
+
+### Next session, in order
+
+1. **Merge and push:** fast-forward `main` to `fork/rename` and push it. The
+   pre-push hook runs the pipeline first. Decide whether to keep the stacked
+   branches or delete them once merged.
+2. **GitHub settings (owner):** enable private vulnerability reporting.
+   Optionally rename the repo to `valent-ms` (then update the
+   `msinphilpk/valent` URLs). Leave Actions disabled.
+3. **First Flatpak build** of `build-aux/flatpak/io.github.msinphilpk.ValentMS.json`
+   with `flatpak-builder`, then a smoke test with a real phone: pairing,
+   notifications, share, clipboard. The manifest targets GNOME 49; this
+   machine has the GNOME 49 runtime and the GNOME 50 SDK installed.
+4. **Fix the SMS flake (#853):** see Phase 0. Start from
+   `valent_messages_adapter_get_item()`. gdb under `meson test --wrapper`
+   was too slow in the container last time; try running the test binary
+   directly with `G_DEBUG=fatal-criticals`, or an ASan build (`run.sh asan`).
+   Then remove the retry in `build-aux/ci/stages.sh`.
+5. **Rest of Phase 0:** #1082 (notification icons outside GNOME),
+   #1031 (activation token), #1074, #820, and the lifetime `FIXME`s.
+6. **Phase 1, DE independence:** start with the clipboard adapter for
+   `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
+
+Open decisions: whether to install `libvalent` privately (so native
+packages don't conflict with upstream), a distinct icon, and the version
+scheme for the first fork release (see Phase 4).
+
 ## Where the project stands
 
 | Area | State |
