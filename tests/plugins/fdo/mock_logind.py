@@ -6,7 +6,6 @@
 """This module provides a test fixture for logind."""
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -29,7 +28,7 @@ class SessionTestFixture(dbusmock.DBusTestCase):
                                         '/org/freedesktop/login1',
                                         'org.freedesktop.login1.Manager',
                                         system_bus=True,
-                                        stdout=subprocess.PIPE)
+                                        stdout=subprocess.DEVNULL)
 
         # Get a proxy for the logind object's Mock interface
         mock = dbus.Interface(self.dbus_con.get_object('org.freedesktop.login1',
@@ -69,12 +68,7 @@ class SessionTestFixture(dbusmock.DBusTestCase):
                            ('Unlock', '', '', 'self.EmitSignal("", "Unlock", "", [])'),
                        ])
 
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
-
     def tearDown(self) -> None:
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 

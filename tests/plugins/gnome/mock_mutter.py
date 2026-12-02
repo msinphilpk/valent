@@ -8,7 +8,6 @@
 # pylint: disable=line-too-long
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -32,23 +31,17 @@ class MutterTestFixture(dbusmock.DBusTestCase):
         (self.p_mock, self.obj_remotedesktop) = self.spawn_server_template(
             f'{TEMPLATE_DIR}/remotedesktop.py', {
             },
-            stdout=subprocess.PIPE)
+            stdout=subprocess.DEVNULL)
 
         (self.p_mock_screencast, self.obj_screencast) = self.spawn_server_template(
             f'{TEMPLATE_DIR}/screencast.py', {
             },
-            stdout=subprocess.PIPE)
-
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            stdout=subprocess.DEVNULL)
 
     def tearDown(self) -> None:
-        self.p_mock_screencast.stdout.close()
         self.p_mock_screencast.terminate()
         self.p_mock_screencast.wait()
 
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 

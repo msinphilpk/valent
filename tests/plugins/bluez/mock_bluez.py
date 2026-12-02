@@ -6,7 +6,6 @@
 """This module provides a test fixture for bluez."""
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -26,7 +25,7 @@ class BluezTestFixture(dbusmock.DBusTestCase):
 
     def setUp(self) -> None:
         (self.p_mock, self.obj_bluez) = self.spawn_server_template(
-            'bluez5', {}, stdout=subprocess.PIPE)
+            'bluez5', {}, stdout=subprocess.DEVNULL)
 
         self.dbusmock = dbus.Interface(self.obj_bluez, dbusmock.MOCK_IFACE)
         self.dbusmock_bluez = dbus.Interface(self.obj_bluez, 'org.bluez.Mock')
@@ -37,12 +36,7 @@ class BluezTestFixture(dbusmock.DBusTestCase):
         # Add a device (i.e. the remote device)
         self.dbusmock_bluez.AddDevice('hci0', 'AA:BB:CC:DD:EE:FF', 'MockDevice')
 
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
-
     def tearDown(self) -> None:
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 

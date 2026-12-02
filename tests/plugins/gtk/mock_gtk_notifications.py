@@ -6,7 +6,6 @@
 """This module provides a test fixture for GTK notifications."""
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -29,7 +28,7 @@ class NotificationsTestFixture(dbusmock.DBusTestCase):
                                         '/org/gtk/Notifications',
                                         'org.gtk.Notifications',
                                         system_bus=False,
-                                        stdout=subprocess.PIPE)
+                                        stdout=subprocess.DEVNULL)
 
         # Get a proxy for the notification object's Mock interface
         mock = dbus.Interface(self.dbus_con.get_object('org.gtk.Notifications',
@@ -41,12 +40,7 @@ class NotificationsTestFixture(dbusmock.DBusTestCase):
             ('RemoveNotification', 'ss', '', ''),
         ])
 
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
-
     def tearDown(self) -> None:
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 

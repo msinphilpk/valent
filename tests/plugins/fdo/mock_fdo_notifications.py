@@ -6,7 +6,6 @@
 """This module provides a test fixture for freedesktop.org notifications."""
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -25,14 +24,9 @@ class NotificationTestFixture(dbusmock.DBusTestCase):
 
     def setUp(self) -> None:
         (self.p_mock, self.obj_notifications) = self.spawn_server_template(
-            'notification_daemon', {}, stdout=subprocess.PIPE)
-
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            'notification_daemon', {}, stdout=subprocess.DEVNULL)
 
     def tearDown(self) -> None:
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 

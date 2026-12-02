@@ -6,7 +6,6 @@
 """This module provides a test fixture for UPower."""
 
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -29,11 +28,7 @@ class UPowerTestFixture(dbusmock.DBusTestCase):
             'upower', {
                 'OnBattery': True,
             },
-            stdout=subprocess.PIPE)
-
-        # Set output to non-blocking
-        flags = fcntl.fcntl(self.p_mock.stdout, fcntl.F_GETFL)
-        fcntl.fcntl(self.p_mock.stdout, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+            stdout=subprocess.DEVNULL)
 
         # Export a battery
         self.dbusmock = dbus.Interface(self.obj_upower, dbusmock.MOCK_IFACE)
@@ -48,7 +43,6 @@ class UPowerTestFixture(dbusmock.DBusTestCase):
             })
 
     def tearDown(self) -> None:
-        self.p_mock.stdout.close()
         self.p_mock.terminate()
         self.p_mock.wait()
 
