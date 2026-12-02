@@ -1,0 +1,166 @@
+<!--
+SPDX-License-Identifier: CC0-1.0
+SPDX-FileCopyrightText: No rights reserved
+-->
+
+# Roadmap to a Production Release
+
+Status as of 2026-12-02. The baseline is `1.0.0.alpha.50` on `main`, which is
+identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
+commits since 2026-03-15).
+
+## Where the project stands
+
+| Area | State |
+| --- | --- |
+| Build | Builds cleanly with `-Werror` (511/511 targets) in the upstream CI image. |
+| Tests | 70 suites. 49 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
+| Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
+| Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
+| DE independence | Incomplete. Clipboard sync works in the background only on GNOME (Mutter); input needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
+| Sandbox | The Flatpak has `--socket=session-bus` and `--talk-name=org.freedesktop.Flatpak` (host command execution), so the sandbox protects very little. |
+| Identity | App ID, bug URLs, security contact, Flatpak repo and signing all point at upstream (`ca.andyholmes.Valent`). |
+
+## Fork identity (decided 2026-12-02)
+
+This project is run as a separate fork of `andyholmes/valent`, not as
+upstream contributions.
+
+* **App ID:** `io.github.msinphilpk.<Name>`. It also names the D-Bus service,
+  GSettings schema and Flatpak. The new name is still to be chosen.
+* **Branding:** the user-visible name changes. The `libvalent` library and
+  code symbols keep their names so upstream fixes still merge cleanly.
+* **No migration:** the fork does not import upstream Valent's config,
+  certificate or pairings. Users pair their devices again, and the two apps
+  can be installed side by side.
+* **Still to change:** bug and security contacts, `PACKAGE_URL`, the README,
+  the metainfo, the Flatpak repo and signing key, and the CI image
+  (`ghcr.io/msinphilpk/...`).
+* **Upstream fixes:** keep merging from `andyholmes/valent`, and offer
+  general bug fixes back upstream where that's useful.
+
+---
+
+## Phase 0: Stabilize (done in part)
+
+Goal: no known crashes, no known protocol misbehaviour, and a CI that runs the
+whole test suite.
+
+Done on branch `fork/stabilize`:
+
+- [x] **#1086** Fix the daemon abort on "Save" for shared text (NULL
+      `user_data`). Added the regression test `/plugins/share/save`. It aborts
+      on the old code and passes on the fix.
+- [x] **#1067** Stop replaying already-seen notifications on every reconnect.
+      Android sends `silent`, never `onlyOnce`.
+- [x] **#1068** Stop UDP broadcasts from tearing down a live channel from the
+      same host. A broadcast from a new host is still accepted, for network
+      changes.
+- [x] **#1071** Accept peers advertising a newer protocol version (reject only
+      versions below the minimum).
+
+Remaining:
+
+- [ ] Add Xvfb (or headless weston) to the test image so all 70 suites run in
+      CI on every PR, not only on push to `main`.
+- [ ] **#1082** Notification icons missing outside GNOME. `GBytesIcon` is
+      dropped by GLib's freedesktop backend. The icon is already cached on
+      disk, so pass a `GFileIcon` for the cache path.
+- [ ] **#1031** Use the activation token passed to `Activate` (avoids a 15 s
+      startup stall and portal background-kill on GNOME).
+- [ ] **#1074** `cannot create new instance of invalid`.
+- [ ] **#820** Wrong API version reported.
+- [ ] **#853** Message threads corrupted when switching while loading.
+- [ ] Audit the `FIXME`s that describe lifetime hazards:
+      `sftp/valent-sftp-plugin.c:840` (device in destruction),
+      `valent-device-plugin.c:346`, `valent-context.c:420` (config dir removal).
+
+Exit criteria: zero known crashers, all tests green in CI with a display, and
+ASan/TSan runs (the manifests already exist) clean.
+
+## Phase 1: DE independence (the core goal)
+
+Goal: feature parity on GNOME, KDE Plasma, Sway, Hyprland, Niri, XFCE and
+Cinnamon, with no GNOME Shell extension required.
+
+- [ ] **Clipboard (#624, #1087)**: add a background clipboard adapter for
+      `ext-data-control-v1` (with a `zwlr-data-control-v1` fallback) for
+      wlroots, Niri and KDE. GDK's clipboard requires focus on Wayland, and the
+      Mutter adapter is GNOME-only.
+- [ ] **Remote input on wlroots**: the RemoteDesktop portal is missing there,
+      so add a `zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1` adapter as
+      a fallback to `xdp` + libei.
+- [ ] **Tray / status icon (#431)**: StatusNotifierItem with device status and
+      quick actions, since most non-GNOME desktops expect one.
+- [ ] **Notifications (#983)**: verify the `fdo` monitor (`BecomeMonitor`) with
+      XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
+- [ ] **MPRIS album art in Flatpak (#652)**.
+- [ ] **Autostart without GNOME**: check the autostart `.desktop` and the
+      portal background permission on each DE.
+- [ ] A per-DE manual QA matrix (pairing, clipboard both ways, notifications
+      both ways, share, input, media, SFTP mount, run command), run before each
+      beta.
+
+Exit criteria: the QA matrix passes on all target DEs.
+
+## Phase 2: Security and protocol hardening
+
+- [ ] **#712** Handle expired certificates: regenerate our own and surface the
+      peer's in the UI instead of failing silently.
+- [ ] Certificate pinning and TLS SNI device-ID checks
+      (`lan/valent-lan-utils.c:81-96,323-338`, `valent-device.c:654`).
+- [ ] Turn on fuzzing (`-Dfuzz_tests=true`) in scheduled CI, and extend the
+      packet schema fuzzers to identity/handshake parsing.
+- [ ] Narrow the Flatpak permissions. Drop `--socket=session-bus` in favour of
+      explicit `--talk-name`s where possible. Gate `org.freedesktop.Flatpak`
+      (host spawn for Run Command) behind a documented, opt-in path, because
+      Flathub will challenge it.
+- [ ] Rate-limit or confirm pairing requests and incoming shares (avoid
+      notification and transfer flooding from unpaired peers).
+- [ ] Update `SECURITY.md` with supported versions and response times.
+
+Exit criteria: no open `security`-labelled issues, and a third-party or
+self-review of the LAN handshake and pairing path, written down.
+
+## Phase 3: Feature completeness and UX
+
+- [ ] Handle incoming `kdeconnect.notification.action`, `.reply` and
+      `.request` (`notification-plugin.c:541-561`, `:872`). They are currently
+      no-ops, so the phone can't act on or reply to desktop notifications.
+- [ ] **#576** Remove/forget unpaired devices.
+- [ ] **#463** Telephony values. **#1014** group SMS shows as "unknown".
+      **#892** messages not sending. Make the SMS `FIXME: async` paths async.
+- [ ] **#917** Inhibit suspend during transfers. **#856** Surface fatal plugin
+      errors to the user. Share progress counts files, not bytes
+      (`share-download.c:196,350`).
+- [ ] **#418** Accessibility checklist (keyboard navigation, screen reader
+      labels, contrast).
+- [ ] **#993** Digitizer plugin (optional for 1.0).
+
+Exit criteria: the `1.0.0.beta` milestone is empty, and no plugin advertises a
+capability it doesn't implement.
+
+## Phase 4: Release engineering
+
+- [ ] Version scheme: move from `1.0.0.alpha.N` to `1.0.0.beta.1` →
+      `1.0.0.rc.1` → `1.0.0`, and keep `meson.build`, `CHANGELOG.md` and the
+      metainfo `<releases>` in step (the metainfo currently stops at alpha.49).
+- [ ] API/ABI policy for `libvalent-1`: either declare it stable at 1.0 (and
+      make `abidiff` blocking) or mark it private/unstable and stop installing
+      headers by default.
+- [ ] String freeze for translators (Weblate) two weeks before RC.
+- [ ] A stable Flatpak channel alongside nightly, then a Flathub submission
+      (depends on the Phase 2 permission work).
+- [ ] Distro packaging: Fedora (COPR, then official), Arch (AUR → extra),
+      Debian/Ubuntu, nixpkgs (already packaged by the community).
+- [ ] User documentation: setup per DE, firewall ports (1714–1764 TCP/UDP),
+      and troubleshooting discovery (#1089-style reports).
+- [ ] Update the README "Status" section and badges.
+
+Release gates:
+
+| Gate | Requires |
+| --- | --- |
+| Beta | Phases 0 and 1 done |
+| RC | Phase 2 done, Phase 3 milestone items done, string freeze |
+| 1.0 | Two weeks of RC with no new crashers or regressions |
