@@ -142,3 +142,10 @@ sysprof
 tsparql
 upower
 vapi
+
+# ROADMAP.md
+dunst
+metainfo
+nixpkgs
+notifyd
+swaync

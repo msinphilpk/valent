@@ -43,7 +43,7 @@ upstream contributions.
 
 ## Phase 0: Stabilize (done in part)
 
-Goal: no known crashes, no known protocol misbehaviour, and a CI that runs the
+Goal: no known crashes, no known protocol misbehavior, and a CI that runs the
 whole test suite.
 
 Done on branch `fork/stabilize`:
@@ -61,8 +61,10 @@ Done on branch `fork/stabilize`:
 
 Remaining:
 
-- [ ] Add Xvfb (or headless weston) to the test image so all 70 suites run in
-      CI on every PR, not only on push to `main`.
+- [x] Local CI (`build-aux/ci/`, see its README) runs all 70 suites under a
+      headless display. Fixed along the way: dbusmock fixtures stalling on an
+      unread stdout pipe (made `test-battery` hang), and a race in
+      `test-lan-plugin` that left an identity read pending on the stream.
 - [ ] **#1082** Notification icons missing outside GNOME. `GBytesIcon` is
       dropped by GLib's freedesktop backend. The icon is already cached on
       disk, so pass a `GFileIcon` for the cache path.
@@ -71,6 +73,13 @@ Remaining:
 - [ ] **#1074** `cannot create new instance of invalid`.
 - [ ] **#820** Wrong API version reported.
 - [ ] **#853** Message threads corrupted when switching while loading.
+      Probably the same bug as the flaky `test-sms-plugin`
+      (`/plugins/sms/handle-request`). It fails on `main` too, with
+      `g_object_ref: assertion 'G_IS_OBJECT (object)' failed` or a hang, after
+      the test drops a thread model. Suspect:
+      `valent_messages_adapter_get_item()` builds a new `ValentMessageThread`
+      for every call, all sharing one `TrackerNotifier`. The local CI retries
+      it once and reports it as flaky; fix it, then drop the retry.
 - [ ] Audit the `FIXME`s that describe lifetime hazards:
       `sftp/valent-sftp-plugin.c:840` (device in destruction),
       `valent-device-plugin.c:346`, `valent-context.c:420` (config dir removal).
