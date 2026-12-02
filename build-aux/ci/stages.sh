@@ -16,18 +16,22 @@
 set -uo pipefail
 
 STAGE="${1:?usage: stages.sh STAGE}"
-CC="${CI_COMPILER:-gcc}"
+COMPILER="${CI_COMPILER:-gcc}"
+CC="${COMPILER}"
 REPEAT="${CI_REPEAT:-1}"
 JOBS="$(nproc)"
 
-export CC
 export LANG=en_US.UTF-8
 
-if [ "${CC}" = "clang" ]; then
-    export CXX=clang++
+if [ "${COMPILER}" = "clang" ]; then
+    CXX=clang++
 else
-    export CXX=g++
+    CXX=g++
 fi
+
+# Meson only adds ccache itself when it picks the compiler, so add it here
+export CC="ccache ${CC}"
+export CXX="ccache ${CXX}"
 
 cd /src || exit 1
 
@@ -132,7 +136,7 @@ stage_lint() {
 }
 
 stage_build() {
-    step "Release build with documentation (${CC})"
+    step "Release build with documentation (${COMPILER})"
     meson setup --buildtype=release \
                 -Ddocumentation=true \
                 /build/_build && \
@@ -140,7 +144,7 @@ stage_build() {
 }
 
 stage_test() {
-    step "Debug build with tests (${CC})"
+    step "Debug build with tests (${COMPILER})"
     meson setup -Dtests=true /build/_build && \
     meson compile -C /build/_build || return 1
 
@@ -149,7 +153,7 @@ stage_test() {
 }
 
 stage_asan() {
-    step "AddressSanitizer + UBSan build (${CC})"
+    step "AddressSanitizer + UBSan build (${COMPILER})"
     meson setup -Db_sanitize=address,undefined \
                 -Db_lundef=false \
                 -Dintrospection=false \
@@ -162,8 +166,8 @@ stage_asan() {
 }
 
 stage_analyzer() {
-    if [ "${CC}" != "gcc" ]; then
-        echo "the analyzer stage needs gcc (got ${CC})"
+    if [ "${COMPILER}" != "gcc" ]; then
+        echo "the analyzer stage needs gcc (got ${COMPILER})"
         return 1
     fi
 
