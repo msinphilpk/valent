@@ -533,6 +533,8 @@ valent_lan_channel_service_socket_recv (GSocket      *socket,
                                         gpointer      user_data)
 {
   ValentChannelService *service = VALENT_CHANNEL_SERVICE (user_data);
+  ValentLanChannelService *self = VALENT_LAN_CHANNEL_SERVICE (user_data);
+  ValentChannel *existing = NULL;
   g_autoptr (GCancellable) cancellable = NULL;
   g_autoptr (GError) error = NULL;
   gssize read = 0;
@@ -616,6 +618,23 @@ valent_lan_channel_service_socket_recv (GSocket      *socket,
   /* Get the remote address and port
    */
   addr = g_inet_socket_address_get_address (G_INET_SOCKET_ADDRESS (incoming));
+
+  /* Ignore broadcasts from a device that is already connected from the same
+   * host, rather than replacing the live channel (as the DNS-SD path does).
+   * A broadcast from a different host is still accepted, in case the device
+   * changed networks before the existing channel was closed.
+   */
+  existing = g_hash_table_lookup (self->channels, device_id);
+  if (existing != NULL)
+    {
+      g_autofree char *existing_host = NULL;
+      g_autofree char *incoming_host = NULL;
+
+      g_object_get (existing, "host", &existing_host, NULL);
+      incoming_host = g_inet_address_to_string (addr);
+      if (g_strcmp0 (existing_host, incoming_host) == 0)
+        VALENT_RETURN (G_SOURCE_CONTINUE);
+    }
   if (!valent_packet_get_int (peer_identity, "tcpPort", &port) ||
       (port < VALENT_LAN_PROTOCOL_PORT_MIN || port > VALENT_LAN_PROTOCOL_PORT_MAX))
     {
