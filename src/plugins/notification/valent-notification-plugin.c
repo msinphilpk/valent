@@ -502,11 +502,14 @@ valent_notification_plugin_handle_notification (ValentNotificationPlugin *self,
       return;
     }
 
-  /* A notification that should only be shown once, already existed on the
-   * device, and is already in the cache. This typically means the device just
-   * re-connected and is re-sending known notifications. */
-  if (valent_packet_check_field (packet, "onlyOnce") &&
-      valent_packet_check_field (packet, "silent") &&
+  /* A notification that already existed on the device (`silent`) and is
+   * already in the cache. This typically means the device just re-connected
+   * and is re-sending known notifications.
+   *
+   * NOTE: kdeconnect-android never sends `onlyOnce`, only `silent`, so
+   * requiring both makes this check unreachable for Android peers.
+   */
+  if (valent_packet_check_field (packet, "silent") &&
       g_hash_table_contains (self->cache, id))
     {
       VALENT_NOTE ("skipping existing notification: %s", id);
