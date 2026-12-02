@@ -617,7 +617,7 @@ valent_context_get_plugin_settings (ValentContext  *context,
       return NULL;
     }
 
-  path = g_strdup_printf ("/ca/andyholmes/valent/%s/", context->path);
+  path = g_strdup_printf ("/io/github/msinphilpk/valentms/%s/", context->path);
 
   return g_settings_new_full (schema, NULL, path);
 }
@@ -657,7 +657,7 @@ valent_context_create_settings (ValentContext *context,
       return NULL;
     }
 
-  path = g_strdup_printf ("/ca/andyholmes/valent/%s/", context->path);
+  path = g_strdup_printf ("/io/github/msinphilpk/valentms/%s/", context->path);
 
   return g_settings_new_full (schema, NULL, path);
 }

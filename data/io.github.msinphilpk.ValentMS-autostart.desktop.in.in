@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Valent
+Name=valent-ms
 Comment=Connect, control and sync devices
-Exec=@bindir@/valent --gapplication-service
+Exec=@bindir@/valent-ms --gapplication-service
 # Translators: Do NOT translate or transliterate this text (this is an icon file name)!
 Icon=@application_id@
 Terminal=false

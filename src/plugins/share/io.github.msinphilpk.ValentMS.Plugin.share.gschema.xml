@@ -4,9 +4,10 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.mousepad">
-    <key name="write-input" type="b">
-      <default>true</default>
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.share">
+    <key name="download-folder" type="s">
+      <default>""</default>
     </key>
   </schema>
 </schemalist>
+

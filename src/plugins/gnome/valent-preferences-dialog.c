@@ -193,7 +193,7 @@ plugin_row_add_extensions (AdwExpanderRow *plugin_row,
       domain = valent_context_new (NULL, extension.domain, NULL);
       context = valent_context_get_plugin_context (domain, info);
       settings = valent_context_create_settings (context,
-                                                 "ca.andyholmes.Valent.Plugin");
+                                                 "io.github.msinphilpk.ValentMS.Plugin");
       g_settings_bind (settings, "enabled",
                        row,      "active",
                        G_SETTINGS_BIND_DEFAULT);
@@ -482,7 +482,7 @@ valent_preferences_dialog_constructed (GObject *object)
 
   /* Device Name
    */
-  self->settings = g_settings_new ("ca.andyholmes.Valent");
+  self->settings = g_settings_new ("io.github.msinphilpk.ValentMS");
   g_signal_connect_object (self->settings,
                            "changed::name",
                            G_CALLBACK (on_settings_changed),

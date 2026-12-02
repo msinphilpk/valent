@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com>
 
-project('valent', 'c', 'cpp',
+project('valent-ms', 'c', 'cpp',
           license: 'GPL-3.0-or-later',
           version: '1.0.0.alpha.50',
     meson_version: '>= 1.1',
@@ -32,9 +32,9 @@ valent_version = '@0@.@1@.@2@'.format(MAJOR_VERSION, MINOR_VERSION, MICRO_VERSIO
 # Build Profile
 #
 if get_option('profile') == 'devel'
-  application_id = 'ca.andyholmes.Valent.Devel'
+  application_id = 'io.github.msinphilpk.ValentMS.Devel'
 else
-  application_id = 'ca.andyholmes.Valent'
+  application_id = 'io.github.msinphilpk.ValentMS'
 endif
 
 
@@ -232,8 +232,8 @@ config_h_defines = {
   'PACKAGE_TARNAME':    '@0@-@1@'.format(meson.project_name(), meson.project_version()),
   'PACKAGE_VERSION':    meson.project_version(),
   'PACKAGE_STRING':     '@0@ @1@'.format(meson.project_name(), meson.project_version()),
-  'PACKAGE_BUGREPORT':  'https://github.com/andyholmes/@0@/issues'.format(meson.project_name()),
-  'PACKAGE_URL':        'https://github.com/andyholmes/@0@'.format(meson.project_name()),
+  'PACKAGE_BUGREPORT':  'https://github.com/msinphilpk/valent/issues',
+  'PACKAGE_URL':        'https://github.com/msinphilpk/valent',
 
   # i18n
   'GETTEXT_PACKAGE':    meson.project_name(),

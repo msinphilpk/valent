@@ -4,7 +4,7 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent" path="/ca/andyholmes/valent/">
+  <schema id="io.github.msinphilpk.ValentMS" path="/io/github/msinphilpk/valentms/">
     <key name="name" type="s">
       <default>""</default>
       <summary>Name</summary>
@@ -16,7 +16,7 @@
       <description>Add devices by hostname or IP address</description>
     </key>
   </schema>
-  <schema id="ca.andyholmes.Valent.Plugin">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin">
     <key name="enabled" type="b">
       <default>true</default>
       <summary>Plugin State</summary>

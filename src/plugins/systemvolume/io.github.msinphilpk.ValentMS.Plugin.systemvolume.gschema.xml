@@ -4,7 +4,7 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.systemvolume">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.systemvolume">
     <key name="share-sinks" type="b">
       <default>true</default>
     </key>

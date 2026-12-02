@@ -20,7 +20,7 @@ if gtk_dep.found()
 endif
 
 # Application
-valent = executable('valent', 'main.c',
+valent = executable(meson.project_name(), 'main.c',
                  c_args: valent_c_args + release_args,
               link_args: valent_link_args,
              link_whole: plugins_static,

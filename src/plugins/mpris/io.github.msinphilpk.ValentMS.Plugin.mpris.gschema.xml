@@ -4,9 +4,12 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.runcommand">
-    <key name="commands" type="a{sv}">
-      <default>{}</default>
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.mpris">
+    <key name="read-players" type="b">
+      <default>true</default>
+    </key>
+    <key name="write-players" type="b">
+      <default>true</default>
     </key>
   </schema>
 </schemalist>

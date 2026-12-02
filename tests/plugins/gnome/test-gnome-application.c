@@ -21,7 +21,7 @@ test_gnome_application (void)
   context = valent_context_new (NULL, "plugin", "gnome");
 
   VALENT_TEST_CHECK ("Application can be constructed");
-  application = g_application_new ("ca.andyholmes.Valent.Tests",
+  application = g_application_new ("io.github.msinphilpk.ValentMS.Tests",
                                    G_APPLICATION_DEFAULT_FLAGS);
 
   VALENT_TEST_CHECK ("Application plugin can be constructed");

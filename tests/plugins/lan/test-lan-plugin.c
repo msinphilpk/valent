@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com>
 
+#include "config.h"
+
 #include <gio/gio.h>
 #include <gio/gunixinputstream.h>
 #include <valent.h>
@@ -793,7 +795,7 @@ test_lan_service_compliance_test (gconstpointer user_data)
            *       device ID, but the certificate is different.
            */
           peer_id = valent_certificate_get_common_name (fixture->peer_certificate);
-          peer_dir = g_build_filename (g_get_user_config_dir(), "valent",
+          peer_dir = g_build_filename (g_get_user_config_dir(), PACKAGE_NAME,
                                        "device", peer_id,
                                        NULL);
           g_mkdir_with_parents (peer_dir, 0700);

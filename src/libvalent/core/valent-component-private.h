@@ -6,7 +6,7 @@
 #include "valent-component.h"
 #include "valent-context.h"
 
-#define VALENT_PLUGIN_SCHEMA "ca.andyholmes.Valent.Plugin"
+#define VALENT_PLUGIN_SCHEMA "io.github.msinphilpk.ValentMS.Plugin"
 
 G_BEGIN_DECLS
 

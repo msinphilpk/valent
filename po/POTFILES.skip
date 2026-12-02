@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: CC0-1.0
 # SPDX-FileCopyrightText: No rights reserved
 
-data/ca.andyholmes.Valent-autostart.desktop.in.in
-src/plugins/battery/ca.andyholmes.Valent.Plugin.battery.gschema.xml
-src/plugins/clipboard/ca.andyholmes.Valent.Plugin.clipboard.gschema.xml
-src/plugins/connectivity_report/ca.andyholmes.Valent.Plugin.connectivity_report.gschema.xml
-src/plugins/contacts/ca.andyholmes.Valent.Plugin.contacts.gschema.xml
-src/plugins/mousepad/ca.andyholmes.Valent.Plugin.mousepad.gschema.xml
-src/plugins/mpris/ca.andyholmes.Valent.Plugin.mpris.gschema.xml
-src/plugins/notification/ca.andyholmes.Valent.Plugin.notification.gschema.xml
-src/plugins/runcommand/ca.andyholmes.Valent.Plugin.runcommand.gschema.xml
-src/plugins/sftp/ca.andyholmes.Valent.Plugin.sftp.gschema.xml
-src/plugins/share/ca.andyholmes.Valent.Plugin.share.gschema.xml
-src/plugins/sms/ca.andyholmes.Valent.Plugin.sms.gschema.xml
-src/plugins/systemvolume/ca.andyholmes.Valent.Plugin.systemvolume.gschema.xml
-src/plugins/telephony/ca.andyholmes.Valent.Plugin.telephony.gschema.xml
-src/plugins/xdp/ca.andyholmes.Valent.Plugin.xdp.gschema.xml
+data/io.github.msinphilpk.ValentMS-autostart.desktop.in.in
+src/plugins/battery/io.github.msinphilpk.ValentMS.Plugin.battery.gschema.xml
+src/plugins/clipboard/io.github.msinphilpk.ValentMS.Plugin.clipboard.gschema.xml
+src/plugins/connectivity_report/io.github.msinphilpk.ValentMS.Plugin.connectivity_report.gschema.xml
+src/plugins/contacts/io.github.msinphilpk.ValentMS.Plugin.contacts.gschema.xml
+src/plugins/mousepad/io.github.msinphilpk.ValentMS.Plugin.mousepad.gschema.xml
+src/plugins/mpris/io.github.msinphilpk.ValentMS.Plugin.mpris.gschema.xml
+src/plugins/notification/io.github.msinphilpk.ValentMS.Plugin.notification.gschema.xml
+src/plugins/runcommand/io.github.msinphilpk.ValentMS.Plugin.runcommand.gschema.xml
+src/plugins/sftp/io.github.msinphilpk.ValentMS.Plugin.sftp.gschema.xml
+src/plugins/share/io.github.msinphilpk.ValentMS.Plugin.share.gschema.xml
+src/plugins/sms/io.github.msinphilpk.ValentMS.Plugin.sms.gschema.xml
+src/plugins/systemvolume/io.github.msinphilpk.ValentMS.Plugin.systemvolume.gschema.xml
+src/plugins/telephony/io.github.msinphilpk.ValentMS.Plugin.telephony.gschema.xml
+src/plugins/xdp/io.github.msinphilpk.ValentMS.Plugin.xdp.gschema.xml
 

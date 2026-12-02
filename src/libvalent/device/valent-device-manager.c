@@ -800,7 +800,7 @@ valent_device_manager_startup (ValentApplicationPlugin *plugin)
   self->cancellable = g_cancellable_new ();
   valent_device_manager_load_state (self);
 
-  self->settings = g_settings_new ("ca.andyholmes.Valent");
+  self->settings = g_settings_new ("io.github.msinphilpk.ValentMS");
   g_signal_connect_object (self->settings,
                            "changed::device-addresses",
                            G_CALLBACK (valent_device_manager_refresh),

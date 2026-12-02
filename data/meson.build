@@ -4,7 +4,7 @@
 subdir('metainfo')
 
 # GSettings
-install_data('ca.andyholmes.Valent.gschema.xml',
+install_data('io.github.msinphilpk.ValentMS.gschema.xml',
   install_dir: schemadir
 )
 
@@ -14,8 +14,8 @@ desktop_conf = configuration_data()
 desktop_conf.set('application_id', application_id)
 desktop_file = i18n.merge_file(
         input: configure_file(
-                  input: files('ca.andyholmes.Valent.desktop.in.in'),
-                 output: 'ca.andyholmes.Valent.desktop.in',
+                  input: files('io.github.msinphilpk.ValentMS.desktop.in.in'),
+                 output: 'io.github.msinphilpk.ValentMS.desktop.in',
           configuration: desktop_conf,
         ),
        output: '@0@.desktop'.format(application_id),
@@ -30,8 +30,8 @@ autostart_conf.set('application_id', application_id)
 autostart_conf.set('bindir', bindir)
 autostart_file = i18n.merge_file(
         input: configure_file(
-                  input: files('ca.andyholmes.Valent-autostart.desktop.in.in'),
-                 output: 'ca.andyholmes.Valent-autostart.desktop.in',
+                  input: files('io.github.msinphilpk.ValentMS-autostart.desktop.in.in'),
+                 output: 'io.github.msinphilpk.ValentMS-autostart.desktop.in',
           configuration: autostart_conf,
         ),
        output: '@0@-autostart.desktop'.format(application_id),
@@ -58,7 +58,7 @@ install_data(join_paths(scalable_icondir, '@0@.svg'.format(application_id)),
 )
 
 symbolic_icondir = join_paths('icons', 'hicolor', 'symbolic', 'apps')
-install_data(join_paths(symbolic_icondir, 'ca.andyholmes.Valent-symbolic.svg'),
+install_data(join_paths(symbolic_icondir, 'io.github.msinphilpk.ValentMS-symbolic.svg'),
   install_dir: join_paths(datadir, symbolic_icondir),
        rename: '@0@-symbolic.svg'.format(application_id),
 )
@@ -69,7 +69,7 @@ dbus_conf = configuration_data()
 dbus_conf.set('application_id', application_id)
 dbus_conf.set('bindir', bindir)
 dbus_file = configure_file(
-          input: 'ca.andyholmes.Valent.service.in',
+          input: 'io.github.msinphilpk.ValentMS.service.in',
          output: '@0@.service'.format(application_id),
   configuration: dbus_conf,
         install: true,

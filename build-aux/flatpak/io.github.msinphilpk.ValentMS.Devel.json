@@ -1,11 +1,13 @@
 {
-    "app-id": "ca.andyholmes.Valent",
+    "app-id": "io.github.msinphilpk.ValentMS.Devel",
     "runtime": "org.gnome.Platform",
-    "runtime-version": "49",
+    "runtime-version": "master",
     "sdk": "org.gnome.Sdk",
-    "command": "valent",
+    "command": "valent-ms",
     "finish-args": [
+        "--allow=devel",
         "--device=dri",
+        "--env=G_ENABLE_DIAGNOSTIC=1",
         "--env=PULSE_PROP_media.category=Manager",
         "--filesystem=xdg-download",
         "--filesystem=xdg-run/gvfsd",
@@ -39,11 +41,11 @@
         "--talk-name=org.mpris.MediaPlayer2.*"
     ],
     "add-extensions": {
-        "ca.andyholmes.Valent.Plugin": {
+        "io.github.msinphilpk.ValentMS.Plugin": {
             "version": "master",
             "directory": "extensions",
             "add-ld-path": "lib",
-            "merge-dirs": "lib/valent/plugins",
+            "merge-dirs": "lib/valent-ms/plugins",
             "subdirectories": true,
             "no-autodownload": true,
             "autodelete": true
@@ -66,13 +68,7 @@
                 {
                     "type": "archive",
                     "url": "https://launchpad.net/intltool/trunk/0.51.0/+download/intltool-0.51.0.tar.gz",
-                    "sha256": "67c74d94196b153b774ab9f89b2fa6c6ba79352407037c8c14d5aeb334e959cd",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 1385,
-                        "stable-only": true,
-                        "url-template": "https://launchpad.net/intltool/trunk/$version/+download/intltool-$version.tar.gz"
-                    }
+                    "sha256": "67c74d94196b153b774ab9f89b2fa6c6ba79352407037c8c14d5aeb334e959cd"
                 }
             ]
         },
@@ -96,14 +92,7 @@
                 {
                     "type": "git",
                     "url": "https://github.com/libical/libical.git",
-                    "commit": "57ce34025066935f356fd539e6deb7a7a9952618",
-                    "tag": "v3.0.20",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 1637,
-                        "stable-only": true,
-                        "tag-template": "v$version"
-                    }
+                    "branch": "3.0"
                 }
             ]
         },
@@ -131,13 +120,7 @@
                     "type": "git",
                     "url": "https://github.com/google/libphonenumber.git",
                     "commit": "07817b005926c648c5d7a29e2bf3ca844e0f7d68",
-                    "tag": "v9.0.26",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 89344,
-                        "stable-only": true,
-                        "tag-template": "v$version"
-                    }
+                    "tag": "v9.0.26"
                 }
             ],
             "modules": [
@@ -161,13 +144,7 @@
                             "type": "git",
                             "url": "https://github.com/abseil/abseil-cpp.git",
                             "commit": "255c84dadd029fd8ad25c5efb5933e47beaa00c7",
-                            "tag": "20260107.1",
-                            "x-checker-data": {
-                                "type": "anitya",
-                                "project-id": 115295,
-                                "stable-only": true,
-                                "tag-template": "$version"
-                            }
+                            "tag": "20260107.1"
                         }
                     ]
                 },
@@ -188,13 +165,7 @@
                         {
                             "type": "archive",
                             "url": "https://github.com/boostorg/boost/releases/download/boost-1.90.0/boost-1.90.0-b2-nodocs.tar.xz",
-                            "sha256": "9e6bee9ab529fb2b0733049692d57d10a72202af085e553539a05b4204211a6f",
-                            "x-checker-data": {
-                                "type": "anitya",
-                                "project-id": 6845,
-                                "stable-only": true,
-                                "url-template": "https://github.com/boostorg/boost/releases/download/boost-$version/boost-$version-b2-nodocs.tar.xz"
-                            }
+                            "sha256": "9e6bee9ab529fb2b0733049692d57d10a72202af085e553539a05b4204211a6f"
                         }
                     ]
                 },
@@ -263,14 +234,7 @@
                 {
                     "type": "git",
                     "url": "https://gitlab.gnome.org/GNOME/evolution-data-server.git",
-                    "commit": "9d0ce9fee8c88fb2f7c19b1df311f844bdab710f",
-                    "tag": "3.60.0",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 10935,
-                        "stable-only": true,
-                        "tag-template": "$version"
-                    }
+                    "branch": "master"
                 }
             ]
         },
@@ -290,14 +254,7 @@
                 {
                     "type": "git",
                     "url": "https://gitlab.freedesktop.org/libinput/libei.git",
-                    "tag": "1.5.0",
-                    "commit": "19b64535408aa47abbc8151bc2c925afd6583851",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 350087,
-                        "stable-only": true,
-                        "tag-template": "$version"
-                    }
+                    "branch": "main"
                 }
             ]
         },
@@ -318,14 +275,7 @@
                 {
                     "type": "git",
                     "url": "https://gitlab.gnome.org/GNOME/libpeas.git",
-                    "commit": "744430715e619069b3fcb6c994f2c09257700d05",
-                    "tag": "2.2.1",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 6871,
-                        "stable-only": true,
-                        "tag-template": "$version"
-                    }
+                    "branch": "main"
                 }
             ]
         },
@@ -341,17 +291,11 @@
                 {
                     "type": "git",
                     "url": "https://github.com/flatpak/libportal.git",
-                    "commit": "8f5dc8d192f6e31dafe69e35219e3b707bde71ce",
-                    "tag": "0.9.1",
-                    "x-checker-data": {
-                        "type": "anitya",
-                        "project-id": 230124,
-                        "stable-only": true,
-                        "tag-template": "$version"
-                    }
+                    "branch": "main"
                 }
             ]
         },
+        "io.github.msinphilpk.ValentMS.Tests.json",
         {
             "name": "valent",
             "buildsystem": "meson",
@@ -359,16 +303,18 @@
             "config-opts": [
                 "--prefix=/app",
                 "--libdir=lib/",
-                "--buildtype=release"
+                "--buildtype=debugoptimized",
+                "-Dprofile=devel",
+                "-Dtests=true",
+                "-Dtracing=true"
             ],
             "post-install": [
                 "install -d /app/extensions"
             ],
             "sources": [
                 {
-                    "type": "git",
-                    "url": "https://github.com/andyholmes/valent.git",
-                    "branch": "main"
+                    "type": "dir",
+                    "path": "../../"
                 }
             ]
         }

@@ -9,8 +9,8 @@ metainfo_conf.set('application_id', application_id)
 metainfo_conf.set('gettext_package', meson.project_name())
 metainfo_file = i18n.merge_file(
         input: configure_file(
-                  input: files('ca.andyholmes.Valent.metainfo.xml.in.in'),
-                 output: 'ca.andyholmes.Valent.metainfo.xml.in',
+                  input: files('io.github.msinphilpk.ValentMS.metainfo.xml.in.in'),
+                 output: 'io.github.msinphilpk.ValentMS.metainfo.xml.in',
           configuration: metainfo_conf,
         ),
        output: '@0@.metainfo.xml'.format(application_id),

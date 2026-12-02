@@ -11,9 +11,9 @@ Embedded=valent_notification_plugin_register_types
 Authors=Andy Holmes;
 Copyright=Copyright © Andy Holmes
 Version=@PLUGINS_VERSION@
-Website=https://valent.andyholmes.ca
-Help=https://valent.andyholmes.ca/help
+Website=https://github.com/msinphilpk/valent
+Help=https://github.com/msinphilpk/valent/issues
 X-DevicePluginIncoming=kdeconnect.notification;kdeconnect.notification.request
 X-DevicePluginOutgoing=kdeconnect.notification;kdeconnect.notification.action;kdeconnect.notification.reply;kdeconnect.notification.request
-X-DevicePluginSettings=ca.andyholmes.Valent.Plugin.notification
+X-DevicePluginSettings=io.github.msinphilpk.ValentMS.Plugin.notification
 

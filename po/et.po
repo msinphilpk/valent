@@ -19,46 +19,46 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Weblate 5.15-dev\n"
 
-#: data/ca.andyholmes.Valent.desktop.in.in:2
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:11
+#: data/io.github.msinphilpk.ValentMS.desktop.in.in:2
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:11
 #: src/plugins/gnome/valent-window.c:220 src/plugins/gnome/valent-window.ui:8
 #: src/plugins/gnome/valent-window.ui:45
 msgid "Valent"
 msgstr "Valent"
 
-#: data/ca.andyholmes.Valent.desktop.in.in:3
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:12
+#: data/io.github.msinphilpk.ValentMS.desktop.in.in:3
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:12
 msgid "Connect, control and sync devices"
 msgstr "Ühenda, halda ja sünkrooni seadmeid"
 
-#: data/ca.andyholmes.Valent.gschema.xml:10
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:10
 #: src/plugins/gnome/valent-preferences-command-editor.ui:41
 msgid "Name"
 msgstr "Nimi"
 
-#: data/ca.andyholmes.Valent.gschema.xml:11
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:11
 msgid "The display name for the local device."
 msgstr "Kohaliku seadme kuvatav nimi."
 
-#: data/ca.andyholmes.Valent.gschema.xml:15
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:15
 #: src/plugins/gnome/valent-preferences-dialog.ui:93
 msgid "Device Addresses"
 msgstr "Seadme aadressid"
 
-#: data/ca.andyholmes.Valent.gschema.xml:16
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:16
 #: src/plugins/gnome/valent-preferences-dialog.ui:63
 msgid "Add devices by hostname or IP address"
 msgstr "Lisa seadmeid hosti nime või IP-aadressi alusel"
 
-#: data/ca.andyholmes.Valent.gschema.xml:22
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:22
 msgid "Plugin State"
 msgstr "Lisamooduli olek"
 
-#: data/ca.andyholmes.Valent.gschema.xml:23
+#: data/io.github.msinphilpk.ValentMS.gschema.xml:23
 msgid "Whether the plugin is enabled or not."
 msgstr "Kas lisamoodul on kasutusel või mitte."
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:15
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:15
 msgid ""
 "Securely connect your devices to open files and links where you need them, "
 "get notifications when you need them, stay in control of your media and more."
@@ -67,39 +67,39 @@ msgstr ""
 "seda vajad. Lisaks näed teavitusi ja saad hallata esitamisel meediat ning "
 "nii mõndagi veel."
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:19
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:19
 msgid "Features:"
 msgstr "Funktsionaalsused:"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:23
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:23
 msgid "Sync contacts, notifications and clipboard content"
 msgstr "Kontaktide, teavituste ja lõikelaua sisu sünkroonimine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:24
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:24
 msgid "Control media players and volume"
 msgstr "Meediaesitajate ja helivaljuse juhtimine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:25
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:25
 msgid "Share files, links and text"
 msgstr "Failide, linkide ja tekstide jagamine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:26
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:26
 msgid "Virtual touchpad and keyboard"
 msgstr "Virtuaalne puuteplaat ja klahvistik"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:27
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:27
 msgid "Call and text notification"
 msgstr "Kõnede ja sõnumite teavitused"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:28
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:28
 msgid "Execute custom commands"
 msgstr "Sinu seadistatud käskude käivitamine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:29
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:29
 msgid "More…"
 msgstr "Ja muudki veel…"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:31
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:31
 msgid ""
 "Valent is an implementation of the KDE Connect protocol, built on GNOME "
 "platform libraries."
@@ -107,109 +107,109 @@ msgstr ""
 "Valent on KDE Connecti protokolli implementatsioon, mis on loodud GNOME'i "
 "platvormi teekide alusel."
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:42
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:42
 msgid "Support connecting to devices by IP address"
 msgstr "Seadmete ühendamise tugi IP-aadresside alusel"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:43
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:43
 msgid "Support compose mode and grab release for input remote"
 msgstr "Täiendavad võimalused kaugsisendi kasutamiseks"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:44
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:44
 msgid "Support mounting specific SFTP volumes"
 msgstr "Konkreetsete SFTP-ressursside haakimise tugi"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:45
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:45
 msgid ""
 "Improve async operations for device connections, file transfers and mDNS"
 msgstr ""
 "Senisest paremad asünkroonsed toimingud seadmete ühenduste, failiülekannete "
 "ja mDNS-i jaoks"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:46
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:46
 msgid "Improve cross-platform support for launching URIs"
 msgstr "Parem platvormiülene tugi URI-de avamiseks"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:47
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:47
 msgid "Various protocol updates"
 msgstr "Erinevad protokolli uuendused"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:48
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:48
 msgid "Fixes for certificates and devices IDs"
 msgstr "Sertifikaatide ja seadmete tunnuste parandused"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:49
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:49
 msgid "Fixes for modemmanager and signal strengths"
 msgstr "Modemmanageri ja signaali tugevuse parandused"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:50
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:61
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:76
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:50
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:61
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:76
 msgid "Translation updates"
 msgstr "Tõlgete täiendused"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:58
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:58
 msgid "Support v8 of the KDE Connect protocol"
 msgstr "KDE Connecti protokolli versioon 8 tugi"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:59
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:59
 msgid "The Contacts plugin has been rewritten with TinySPARQL"
 msgstr ""
 "Kontakide lisamoodul on kirjutatud ümber kasutades TinySPARQL andmehaldust"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:60
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:60
 msgid "Drop the Mutter input adapter in favour of the XDG portal"
 msgstr "Mutteri sisendadapteri asemel on nüüd kasutusel XDG portaal"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:69
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:69
 msgid "PipeWire support added"
 msgstr "Lisandus PipeWire'i tugi"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:70
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:70
 msgid "The user interface has been absorbed by the `gnome` plugin"
 msgstr "Kasutajaliides on ühendatud GNOME'i lisamooduliga"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:71
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:71
 msgid "The SMS plugin has been rewritten with TinySPARQL"
 msgstr ""
 "SMS-sõnumite lisamoodul on kirjutatud ümber kasutades TinySPARQL andmehaldust"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:72
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:72
 msgid "The share dialog has been redesigned"
 msgstr "Jagamise vaatel on uus visuaal"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:73
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:73
 msgid "The media dialog has been refactored, with some UI improvements"
 msgstr "Meediavaatel on uus lahendus koos kasutajaliidese parandustega"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:74
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:74
 msgid "Port to libawaita-1.5"
 msgstr "Portimine libawaita-1.5 teegile"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:75
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:75
 msgid ""
 "Updates to protocol implementation; certificates, device metadata, security"
 msgstr ""
 "Täiendused protokolli teostuses, sertifikaatides, seadme metateabes ja "
 "turvalisuses"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:83
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:83
 msgid "Initial release."
 msgstr "Esimene versioon."
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:90
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:90
 msgid "Connect to devices on your network"
 msgstr "Ühenda sinu võrgus leiduvad seadmed"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:94
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:94
 msgid "Securely pair devices"
 msgstr "Seadmete turvaline paardumine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:98
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:98
 msgid "Monitor and control remote devices"
 msgstr "Kaugseadmete jälgimine ja juhtimine"
 
-#: data/metainfo/ca.andyholmes.Valent.metainfo.xml.in.in:116
+#: data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in:116
 msgid "Andy Holmes"
 msgstr "Andy Holmes"
 

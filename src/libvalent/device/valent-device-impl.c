@@ -29,7 +29,7 @@ static GParamSpec *properties[PROP_DEVICE + 1] = { NULL, };
 
 
 /*
- * ca.andyholmes.Valent.Device Interface
+ * io.github.msinphilpk.ValentMS.Device Interface
  */
 static const GDBusPropertyInfo * const iface_properties[] = {
   &((const GDBusPropertyInfo){
@@ -65,7 +65,7 @@ static const GDBusPropertyInfo * const iface_properties[] = {
 
 static const GDBusInterfaceInfo iface_info = {
   -1,
-  "ca.andyholmes.Valent.Device",
+  "io.github.msinphilpk.ValentMS.Device",
   NULL,
   NULL,
   (GDBusPropertyInfo **)&iface_properties,

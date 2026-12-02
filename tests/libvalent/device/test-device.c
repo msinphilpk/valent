@@ -476,10 +476,10 @@ _valent_device_toggle_plugin (ValentDevice   *device,
   g_assert_true (VALENT_IS_DEVICE (device));
   g_assert_true (PEAS_IS_PLUGIN_INFO (plugin_info));
 
-  path = g_strdup_printf ("/ca/andyholmes/valent/device/%s/plugin/%s/",
+  path = g_strdup_printf ("/io/github/msinphilpk/valentms/device/%s/plugin/%s/",
                           valent_device_get_id (device),
                           peas_plugin_info_get_module_name (plugin_info));
-  settings = g_settings_new_with_path ("ca.andyholmes.Valent.Plugin", path);
+  settings = g_settings_new_with_path ("io.github.msinphilpk.ValentMS.Plugin", path);
 
   enabled = g_settings_get_boolean (settings, "enabled");
   g_settings_set_boolean (settings, "enabled", !enabled);

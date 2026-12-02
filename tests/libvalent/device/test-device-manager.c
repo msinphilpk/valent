@@ -6,7 +6,7 @@
 #include <libvalent-test.h>
 
 #define TEST_OBJECT_PATH "/ca/andyholmes/Valent/Test"
-#define DEVICE_INTERFACE "ca.andyholmes.Valent.Device"
+#define DEVICE_INTERFACE "io.github.msinphilpk.ValentMS.Device"
 
 
 typedef struct

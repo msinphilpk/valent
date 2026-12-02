@@ -8,8 +8,8 @@ Description=Integration with PipeWire
 Icon=valent-pipewire-plugin-symbolic
 Builtin=true
 Embedded=valent_pipewire_plugin_register_types
-Website=https://github.com/andyholmes/valent
-Help=https://github.com/andyholmes/valent
+Website=https://github.com/msinphilpk/valent
+Help=https://github.com/msinphilpk/valent/issues
 Hidden=false
 X-MixerAdapterPriority=50
 

@@ -58,7 +58,7 @@ valent_plugin_row_set_context (ValentPluginRow *self,
     return;
 
   self->settings = valent_context_create_settings (self->context,
-                                                   "ca.andyholmes.Valent.Plugin");
+                                                   "io.github.msinphilpk.ValentMS.Plugin");
   g_settings_bind (self->settings,       "enabled",
                    self->plugin_enabled, "active",
                    G_SETTINGS_BIND_DEFAULT);

@@ -4,10 +4,15 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.share">
-    <key name="download-folder" type="s">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.contacts">
+    <key name="remote-sync" type="b">
+      <default>true</default>
+    </key>
+    <key name="local-sync" type="b">
+      <default>false</default>
+    </key>
+    <key name="local-uid" type="s">
       <default>""</default>
     </key>
   </schema>
 </schemalist>
-

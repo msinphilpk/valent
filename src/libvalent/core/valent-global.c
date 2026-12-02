@@ -105,7 +105,7 @@ valent_get_plugin_engine (void)
           g_autofree char *flatpak_dir = NULL;
 
           flatpak_dir = g_build_filename ("/app", "extensions", "lib",
-                                          "valent", "plugins", NULL);
+                                          PACKAGE_NAME, "plugins", NULL);
           peas_engine_add_search_path (default_engine, flatpak_dir, NULL);
         }
 

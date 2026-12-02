@@ -11,9 +11,9 @@ Embedded=valent_battery_plugin_register_types
 Authors=Andy Holmes;
 Copyright=Copyright © Andy Holmes
 Version=@PLUGINS_VERSION@
-Website=https://valent.andyholmes.ca
-Help=https://valent.andyholmes.ca/help
+Website=https://github.com/msinphilpk/valent
+Help=https://github.com/msinphilpk/valent/issues
 X-DevicePluginIncoming=kdeconnect.battery
 X-DevicePluginOutgoing=kdeconnect.battery
-X-DevicePluginSettings=ca.andyholmes.Valent.Plugin.battery
+X-DevicePluginSettings=io.github.msinphilpk.ValentMS.Plugin.battery
 

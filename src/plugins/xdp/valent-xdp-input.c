@@ -330,6 +330,6 @@ valent_xdp_input_class_init (ValentXdpInputClass *klass)
 static void
 valent_xdp_input_init (ValentXdpInput *self)
 {
-  self->settings = g_settings_new ("ca.andyholmes.Valent.Plugin.xdp");
+  self->settings = g_settings_new ("io.github.msinphilpk.ValentMS.Plugin.xdp");
 }
 

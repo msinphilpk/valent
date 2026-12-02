@@ -36,7 +36,7 @@ plugin_systemvolume_resources = gnome.compile_resources('systemvolume-resources'
 plugin_systemvolume_sources += plugin_systemvolume_resources
 
 # Settings
-install_data('ca.andyholmes.Valent.Plugin.systemvolume.gschema.xml',
+install_data('io.github.msinphilpk.ValentMS.Plugin.systemvolume.gschema.xml',
   install_dir: schemadir
 )
 

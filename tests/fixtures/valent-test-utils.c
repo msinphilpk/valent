@@ -193,9 +193,9 @@ valent_test_mock_settings (const char *domain)
 
   g_assert (domain != NULL && *domain != '\0');
 
-  path = g_strdup_printf ("/ca/andyholmes/valent/%s/plugin/mock/", domain);
+  path = g_strdup_printf ("/io/github/msinphilpk/valentms/%s/plugin/mock/", domain);
 
-  return g_settings_new_with_path ("ca.andyholmes.Valent.Plugin", path);
+  return g_settings_new_with_path ("io.github.msinphilpk.ValentMS.Plugin", path);
 }
 
 /**

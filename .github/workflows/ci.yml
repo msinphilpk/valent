@@ -259,26 +259,26 @@ jobs:
           - suite: test
             runtime: gnome:49
             files: |
-              build-aux/flatpak/ca.andyholmes.Valent.json
+              build-aux/flatpak/io.github.msinphilpk.ValentMS.json
             test-config-opts: |
               -Dtests=true
             test-modules: |
-              ca.andyholmes.Valent.Tests.json
+              io.github.msinphilpk.ValentMS.Tests.json
           - suite: asan
             runtime: gnome:49
             files: |
-              build-aux/flatpak/ca.andyholmes.Valent.json
+              build-aux/flatpak/io.github.msinphilpk.ValentMS.json
             test-config-opts: |
               --buildtype=debugoptimized
               -Db_sanitize=address,undefined
               -Dintrospection=false
               -Dtests=true
             test-modules: |
-              ca.andyholmes.Valent.Tests.json
+              io.github.msinphilpk.ValentMS.Tests.json
           - suite: tsan
             runtime: gnome:49
             files: |
-              build-aux/flatpak/ca.andyholmes.Valent.json
+              build-aux/flatpak/io.github.msinphilpk.ValentMS.json
             test-config-opts: |
               --buildtype=debugoptimized
               -Db_sanitize=thread
@@ -286,12 +286,12 @@ jobs:
               -Dtests=true
               -Dtests_libdir=/app/tsan/lib
             test-modules: |
-              ca.andyholmes.Valent.Tests.json
-              ca.andyholmes.Valent.ThreadSanitizer.json
+              io.github.msinphilpk.ValentMS.Tests.json
+              io.github.msinphilpk.ValentMS.ThreadSanitizer.json
           - suite: unstable
             runtime: gnome:master
             files: |
-              build-aux/flatpak/ca.andyholmes.Valent.Devel.json
+              build-aux/flatpak/io.github.msinphilpk.ValentMS.Devel.json
             test-config-opts: |
               -Dtests=true
       fail-fast: false

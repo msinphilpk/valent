@@ -4,7 +4,7 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.xdp" path="/ca/andyholmes/valent/xdp/">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.xdp" path="/io/github/msinphilpk/valentms/xdp/">
     <key name="autostart" type="b">
       <default>true</default>
     </key>

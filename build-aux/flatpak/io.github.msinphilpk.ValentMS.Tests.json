@@ -1,5 +1,5 @@
 {
-    "name": "ca.andyholmes.Valent.Tests",
+    "name": "io.github.msinphilpk.ValentMS.Tests",
     "buildsystem": "simple",
     "build-commands": [],
     "modules": [

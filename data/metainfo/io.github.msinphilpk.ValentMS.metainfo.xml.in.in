@@ -8,7 +8,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
-  <name>Valent</name>
+  <name>valent-ms</name>
   <summary>Connect, control and sync devices</summary>
 
   <description>
@@ -29,8 +29,9 @@
       <li>More…</li>
     </ul>
     <p>
-      Valent is an implementation of the KDE Connect protocol, built on GNOME
-      platform libraries.
+      valent-ms is a fork of Valent, an implementation of the KDE Connect
+      protocol, built on GNOME platform libraries. It aims to work equally well
+      on any desktop environment.
     </p>
   </description>
 
@@ -103,34 +104,32 @@
   <screenshots>
     <screenshot type="default">
       <caption>Connect to devices on your network</caption>
-      <image width="722" height="602">https://raw.githubusercontent.com/andyholmes/valent/main/data/metainfo/01-devices.png</image>
+      <image width="722" height="602">https://raw.githubusercontent.com/msinphilpk/valent/main/data/metainfo/01-devices.png</image>
     </screenshot>
     <screenshot>
       <caption>Securely pair devices</caption>
-      <image width="722" height="602">https://raw.githubusercontent.com/andyholmes/valent/main/data/metainfo/02-pairing.png</image>
+      <image width="722" height="602">https://raw.githubusercontent.com/msinphilpk/valent/main/data/metainfo/02-pairing.png</image>
     </screenshot>
     <screenshot>
       <caption>Monitor and control remote devices</caption>
-      <image width="722" height="602">https://raw.githubusercontent.com/andyholmes/valent/main/data/metainfo/03-actions.png</image>
+      <image width="722" height="602">https://raw.githubusercontent.com/msinphilpk/valent/main/data/metainfo/03-actions.png</image>
     </screenshot>
   </screenshots>
 
   <provides>
-    <binary>valent</binary>
+    <binary>valent-ms</binary>
     <dbus type="session">@application_id@</dbus>
   </provides>
 
   <!-- Additional Information -->
-  <url type="homepage">https://valent.andyholmes.ca</url>
-  <url type="bugtracker">https://github.com/andyholmes/valent/issues</url>
-  <url type="donation">https://github.com/sponsors/andyholmes</url>
-  <url type="help">https://github.com/andyholmes/valent/discussions</url>
+  <url type="homepage">https://github.com/msinphilpk/valent</url>
+  <url type="bugtracker">https://github.com/msinphilpk/valent/issues</url>
+  <url type="vcs-browser">https://github.com/msinphilpk/valent</url>
   <content_rating type="oars-1.1" />
 
-  <developer id="ca.andyholmes">
-    <name>Andy Holmes</name>
+  <developer id="io.github.msinphilpk">
+    <name>MOHAMMED SINPHIL P K</name>
   </developer>
-  <update_contact>valent@andyholmes.ca</update_contact>
   <translation type="gettext">@gettext_package@</translation>
   <launchable type="desktop-id">@application_id@.desktop</launchable>
 

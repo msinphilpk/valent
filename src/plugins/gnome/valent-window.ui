@@ -5,7 +5,7 @@
 
 <interface domain="valent">
   <template class="ValentWindow" parent="AdwApplicationWindow">
-    <property name="title" translatable="yes">Valent</property>
+    <property name="title">valent-ms</property>
     <property name="width-request">360</property>
     <property name="height-request">294</property>
     <child>
@@ -42,7 +42,7 @@
         <child>
           <object class="AdwNavigationPage">
             <property name="tag">main</property>
-            <property name="title" translatable="yes">Valent</property>
+            <property name="title">valent-ms</property>
             <property name="child">
               <object class="AdwToolbarView">
                 <child type="top">
@@ -143,7 +143,7 @@
         <attribute name="action">win.preferences</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">About Valent</attribute>
+        <attribute name="label" translatable="yes">About valent-ms</attribute>
         <attribute name="action">win.about</attribute>
       </item>
     </section>

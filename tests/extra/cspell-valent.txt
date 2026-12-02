@@ -143,9 +143,14 @@ tsparql
 upower
 vapi
 
+# Fork identity (io.github.msinphilpk.ValentMS)
+msinphilpk
+valentms
+
 # ROADMAP.md
 dunst
 metainfo
 nixpkgs
 notifyd
 swaync
+typelib

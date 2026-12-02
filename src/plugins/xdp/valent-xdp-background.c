@@ -69,7 +69,7 @@ valent_xdp_background_request (ValentXdpBackground *self)
   if (self->autostart)
     {
       command_line = g_ptr_array_new_with_free_func (g_free);
-      g_ptr_array_add (command_line, g_strdup ("valent"));
+      g_ptr_array_add (command_line, g_strdup (PACKAGE_NAME));
       g_ptr_array_add (command_line, g_strdup ("--gapplication-service"));
 
       flags |= XDP_BACKGROUND_FLAG_AUTOSTART;
@@ -204,7 +204,7 @@ valent_xdp_background_constructed (GObject *object)
 
   G_OBJECT_CLASS (valent_xdp_background_parent_class)->constructed (object);
 
-  self->settings = g_settings_new ("ca.andyholmes.Valent.Plugin.xdp");
+  self->settings = g_settings_new ("io.github.msinphilpk.ValentMS.Plugin.xdp");
 
 #if defined(HAVE_GTK4) && defined(HAVE_LIBPORTAL_GTK4)
   g_signal_connect_object (self->settings,

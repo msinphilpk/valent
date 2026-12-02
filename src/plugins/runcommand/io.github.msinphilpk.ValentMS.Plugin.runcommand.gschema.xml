@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
+
+<schemalist gettext-domain="valent">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.runcommand">
+    <key name="commands" type="a{sv}">
+      <default>{}</default>
+    </key>
+  </schema>
+</schemalist>

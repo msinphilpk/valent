@@ -5,7 +5,7 @@
 Module=libvalent-device
 Name=Devices
 Description=Support for device management
-Icon=ca.andyholmes.Valent-symbolic
+Icon=io.github.msinphilpk.ValentMS-symbolic
 Builtin=true
 Embedded=libvalent_device_register_types
 Hidden=true

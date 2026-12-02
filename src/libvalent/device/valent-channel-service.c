@@ -458,7 +458,7 @@ valent_channel_service_constructed (GObject *object)
     }
 
   priv->id = valent_certificate_get_common_name (priv->certificate);
-  priv->settings = g_settings_new ("ca.andyholmes.Valent");
+  priv->settings = g_settings_new ("io.github.msinphilpk.ValentMS");
   g_signal_connect_object (priv->settings,
                            "changed::name",
                            G_CALLBACK (on_device_name_changed),

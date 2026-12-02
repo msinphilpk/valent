@@ -14,8 +14,8 @@ plugins_po_args = [
 
 plugins_conf = configuration_data({
   'PLUGINS_VERSION': meson.project_version(),
-  'PLUGINS_WEBSITE': 'https://valent.andyholmes.ca',
-  'PLUGINS_HELP': 'https://valent.andyholmes.ca/help',
+  'PLUGINS_WEBSITE': 'https://github.com/msinphilpk/valent',
+  'PLUGINS_HELP': 'https://github.com/msinphilpk/valent/issues',
 })
 
 # Peas Plugins

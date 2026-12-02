@@ -4,11 +4,8 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.mpris">
-    <key name="read-players" type="b">
-      <default>true</default>
-    </key>
-    <key name="write-players" type="b">
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.mousepad">
+    <key name="write-input" type="b">
       <default>true</default>
     </key>
   </schema>

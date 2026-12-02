@@ -95,7 +95,7 @@ if get_option('introspection')
                 ],
               namespace: 'Valent',
               nsversion: libvalent_api_version,
-          symbol_prefix: meson.project_name(),
+          symbol_prefix: 'valent',
         export_packages: libvalent_api_name,
                  header: 'valent.h',
       identifier_prefix: 'Valent',

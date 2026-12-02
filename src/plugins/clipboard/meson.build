@@ -35,7 +35,7 @@ plugin_clipboard_resources = gnome.compile_resources('clipboard-resources',
 plugin_clipboard_sources += plugin_clipboard_resources
 
 # Settings
-install_data('ca.andyholmes.Valent.Plugin.clipboard.gschema.xml',
+install_data('io.github.msinphilpk.ValentMS.Plugin.clipboard.gschema.xml',
   install_dir: schemadir
 )
 

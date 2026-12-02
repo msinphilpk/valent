@@ -4,11 +4,14 @@
 <!-- SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com> -->
 
 <schemalist gettext-domain="valent">
-  <schema id="ca.andyholmes.Valent.Plugin.connectivity_report">
-    <key name="share-state" type="b">
-      <default>true</default>
+  <schema id="io.github.msinphilpk.ValentMS.Plugin.clipboard">
+    <key name="auto-pull" type="b">
+      <default>false</default>
     </key>
-    <key name="offline-notification" type="b">
+    <key name="auto-push" type="b">
+      <default>false</default>
+    </key>
+    <key name="access-clipboard" type="b">
       <default>false</default>
     </key>
   </schema>
