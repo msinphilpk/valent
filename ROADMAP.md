@@ -11,25 +11,27 @@ commits since 2026-03-15).
 
 ## Session log and next steps
 
-### 2026-12-02 (session 1): where we stopped
+### 2026-12-03 (session 2)
 
-Branches, stacked; **nothing pushed**, and `main` is still upstream's
-`df82168b`:
+* `main` fast-forwarded to the fork (`62a4f205`) and pushed; the pre-push
+  pipeline passed. The stacked `fork/stabilize` and `fork/rename` branches
+  were deleted locally and on GitHub.
+* The release Flatpak manifest still built upstream's repository, and the
+  API docs linked to upstream's source; both now point to
+  `msinphilpk/valent`.
+* First Flatpak build of the release manifest started (GNOME 49 SDK
+  installed for the user from Flathub).
 
-| Branch | On top of | Contents |
-| --- | --- | --- |
-| `fork/stabilize` | `main` | 4 bug fixes (#1086, #1067, #1068, #1071), the roadmap, test fixes (dbusmock pipes, LAN race) and the local CI (`build-aux/ci/`) |
-| `fork/rename` | `fork/stabilize` | rename to `valent-ms` / `io.github.msinphilpk.ValentMS`, and updated docs |
+### 2026-12-02 (session 1)
 
-State: the local CI (lint, build, test) passes on `fork/rename`, with all 70
-test suites. The pre-push hook is installed in this clone. `test-sms-plugin`
-is a known pre-existing flake; the CI retries it once and reports it.
+Stacked branches `fork/stabilize` (bug fixes, roadmap, test fixes, local CI)
+and `fork/rename` (rename to `valent-ms`, updated docs), with the local CI
+green on all 70 test suites. `test-sms-plugin` is a known pre-existing flake;
+the CI retries it once and reports it.
 
 ### Next session, in order
 
-1. **Merge and push:** fast-forward `main` to `fork/rename` and push it. The
-   pre-push hook runs the pipeline first. Decide whether to keep the stacked
-   branches or delete them once merged.
+1. ~~**Merge and push**~~ (done 2026-12-03).
 2. **GitHub settings (owner):** enable private vulnerability reporting.
    Optionally rename the repo to `valent-ms` (then update the
    `msinphilpk/valent` URLs). Leave Actions disabled.
