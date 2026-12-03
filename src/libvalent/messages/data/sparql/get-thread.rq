@@ -36,8 +36,10 @@ WHERE {
            vmo:subscriptionId ?subscriptionId ;
            vmo:communicationChannel ?communicationChannel .
   ?communicationChannel rdf:type vmo:CommunicationChannel ;
-                        vmo:communicationChannelId ?threadId ;
-                        vmo:hasParticipant ?participant .
+                        vmo:communicationChannelId ?threadId .
+  OPTIONAL {
+    ?communicationChannel vmo:hasParticipant ?participant
+  }
   OPTIONAL {
     ?message nmo:primaryMessageRecipient/(nco:phoneNumber|nco:emailAddress) ?recipient
   }
@@ -48,4 +50,4 @@ WHERE {
     ?message nmo:plainTextMessageContent ?text
   }
 }
-
+GROUP BY ?message ?box ?date ?messageId ?read ?sender ?subscriptionId ?text ?threadId ?communicationChannel

@@ -28,8 +28,10 @@ WHERE {
     GROUP BY ?communicationChannel
   }
   FILTER(?date = ?latestDate)
-  ?communicationChannel rdf:type vmo:CommunicationChannel ;
-           vmo:hasParticipant ?participant .
+  ?communicationChannel rdf:type vmo:CommunicationChannel .
+  OPTIONAL {
+    ?communicationChannel vmo:hasParticipant ?participant
+  }
 
   ?message rdf:type vmo:PhoneMessage ;
            vmo:phoneMessageBox/vmo:phoneMessageBoxId ?box ;
@@ -54,6 +56,6 @@ WHERE {
     ?message nmo:plainTextMessageContent ?text
   }
 }
-GROUP BY ?message
+GROUP BY ?message ?box ?date ?messageId ?read ?sender ?subscriptionId ?text ?threadId ?communicationChannel
 ORDER BY DESC(?date)
 

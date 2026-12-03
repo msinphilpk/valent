@@ -665,6 +665,7 @@ valent_messages_adapter_load_thread (ValentMessagesAdapter *self,
   cancellable = valent_object_ref_cancellable (VALENT_OBJECT (self));
   task = g_task_new (self, cancellable, valent_messages_adapter_load_thread_cb, NULL);
   g_task_set_source_tag (task, valent_messages_adapter_load_thread);
+  g_task_set_task_data (task, g_strdup (iri), g_free);
 
   if (priv->get_thread_stmt == NULL)
     {

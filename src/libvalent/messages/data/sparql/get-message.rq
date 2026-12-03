@@ -45,5 +45,5 @@ WHERE {
     ?message nmo:plainTextMessageContent ?text
   }
 }
-GROUP BY ?message ?attachment
+GROUP BY ?message ?box ?date ?messageId ?read ?sender ?subscriptionId ?text ?threadId ?attachment ?encoded_thumbnail ?fileUri
 

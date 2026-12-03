@@ -15,7 +15,7 @@ WHERE {
              fts:match ~query^^xsd:string .
   }
 }
-GROUP BY ?contact
+GROUP BY ?contact ?uid ?vcardData
 ORDER BY DESC(fts:rank(?contact))
 LIMIT 10
 

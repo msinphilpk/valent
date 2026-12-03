@@ -19,5 +19,5 @@ WHERE {
     }
   }
 }
-GROUP BY ?contact
+GROUP BY ?contact ?uid ?vcardData
 
