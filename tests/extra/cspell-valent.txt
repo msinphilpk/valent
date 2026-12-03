@@ -156,3 +156,4 @@ swaync
 typelib
 evcode
 Ådahl
+tinysparql

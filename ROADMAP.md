@@ -34,6 +34,8 @@ commits since 2026-03-15).
 * Fixed notification icons outside GNOME (#1082) and the ignored
   activation token (#1031); both checked on the desktop with a local
   Flatpak build.
+* Reproduced and fixed #1074 in a Chimera Linux container, plus four
+  portability bugs found there (see Phase 0). #820 closed as won't fix.
 
 ### 2026-12-02 (session 1)
 
@@ -51,8 +53,9 @@ the CI retried it once and reported it (fixed and removed in session 2).
 3. ~~**First Flatpak build** and phone smoke test~~ (done 2026-12-03).
    Still untested: media control, and running outside GNOME.
 4. ~~**Fix the SMS flake (#853)**~~ (done 2026-12-03; see Phase 0).
-5. **Rest of Phase 0:** #1074, #820. (#1082, #1031 and the lifetime
-   `FIXME`s done.)
+5. ~~**Rest of Phase 0**~~ (done 2026-12-03; #820 won't fix). Follow-ups:
+   the two Chimera test failures (see #1074), and telephony contact
+   avatars outside GNOME (see #1082).
 6. **Phase 1, DE independence:** start with the clipboard adapter for
    `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
 
@@ -137,8 +140,23 @@ Remaining:
       2026-12-03). `ValentApplication` keeps it from `before_emit()` and the
       GNOME plugin presents windows with it; no more "is ready" notification
       or 15 s stall when launched from the shell.
-- [ ] **#1074** `cannot create new instance of invalid`.
-- [ ] **#820** Wrong API version reported.
+- [x] **#1074** `cannot create new instance of invalid` (fixed 2026-12-03).
+      libvalent never called `dex_init()`; libdex 1.2 then crashed creating
+      a rejected future when a LAN handshake fiber failed to spawn.
+      Reproduced and verified in a Chimera Linux container (musl, clang,
+      libdex 1.2, tinysparql 3.11, EDS without libphonenumber), which also
+      found: a libei 1.6 build failure, SPARQL queries selecting ungrouped
+      variables (unbound on tinysparql 3.11), and SMS threads from short
+      codes, alphanumeric senders or EDS without phone number support never
+      being listed. All fixed. On Chimera 67/69 tests pass; the two left are
+      `media-remote` (libadwaita 1.10 reports the split view 10 px too wide
+      at minimum window width) and `send-notification` (themed icon upload
+      fails silently in the container); both still to investigate.
+- [x] **#820** Wrong API version reported: **won't fix in the fork**
+      (decided 2026-12-03). The `1` names the library, the `Valent-1` GIR
+      namespace, pkg-config and headers, which stay identical to upstream
+      (see "Fork identity"). API additions are marked per symbol with
+      `VALENT_AVAILABLE_IN_1_x`.
 - [x] **#853** Flaky `test-sms-plugin` (fixed 2026-12-03). The messages and
       contacts adapters called `tracker_sparql_connection_close()` in
       `destroy()`, freeing the database under cursors that thread and
