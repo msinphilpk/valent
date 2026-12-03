@@ -279,7 +279,20 @@ download_icon_from_cache_cb (GFile        *file,
   bytes = g_file_load_bytes_finish (file, result, NULL, NULL);
   if (bytes != NULL)
     {
-      g_task_return_pointer (task, g_bytes_icon_new (bytes), g_object_unref);
+      GIcon *icon = NULL;
+      const char *payload_hash = NULL;
+
+      /* Prefer a file icon for icons in the cache: GLib's freedesktop
+       * notification backend (used outside GNOME and the portal) drops
+       * `GBytesIcon`, but passes a file path. Other icons are in a private
+       * temporary file, so pass their contents.
+       */
+      if (valent_packet_get_string (packet, "payloadHash", &payload_hash))
+        icon = g_file_icon_new (file);
+      else
+        icon = g_bytes_icon_new (bytes);
+
+      g_task_return_pointer (task, icon, g_object_unref);
       return;
     }
 
