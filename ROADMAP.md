@@ -29,6 +29,8 @@ commits since 2026-03-15).
 * Fixed the flaky SMS test (#853), which was a use-after-free shared with
   the contacts code; removed the CI's test retry. The full suite passed 5
   times in a row (350/350) without it.
+* Audited the three lifetime `FIXME`s (none live; replaced with comments)
+  and fixed SFTP not recognizing an existing mount.
 
 ### 2026-12-02 (session 1)
 
@@ -47,7 +49,7 @@ the CI retried it once and reported it (fixed and removed in session 2).
    Still untested: media control, and running outside GNOME.
 4. ~~**Fix the SMS flake (#853)**~~ (done 2026-12-03; see Phase 0).
 5. **Rest of Phase 0:** #1082 (notification icons outside GNOME),
-   #1031 (activation token), #1074, #820, and the lifetime `FIXME`s.
+   #1031 (activation token), #1074, #820. (Lifetime `FIXME`s done.)
 6. **Phase 1, DE independence:** start with the clipboard adapter for
    `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
 
@@ -139,9 +141,16 @@ Remaining:
       now only drop their reference. The CI retry is removed. The UI symptom
       in #853 (threads corrupted when switching while loading) still needs
       checking against the app.
-- [ ] Audit the `FIXME`s that describe lifetime hazards:
-      `sftp/valent-sftp-plugin.c:840` (device in destruction),
-      `valent-device-plugin.c:346`, `valent-context.c:420` (config dir removal).
+- [x] Audit the `FIXME`s that describe lifetime hazards (done 2026-12-03).
+      None is a live hazard; each now has a comment saying why.
+      `sftp` (device in destruction): the channel list outlives the plugins.
+      `valent-device-plugin.c` (packet stash): replay can't re-enter the
+      plugin iteration; moving it into `ValentDevice` is left as a TODO.
+      `valent-context.c` (config dir removal): the root-context guard is
+      correct, and device IDs are validated on every path, so clearing a
+      device context can't escape its directory. Found on the way: SFTP
+      never recognized an existing mount (its pattern couldn't match KDE
+      Connect's ports 1739-1764); fixed.
 
 Exit criteria: zero known crashers, all tests green in CI with a display, and
 ASan/TSan runs (the manifests already exist) clean.

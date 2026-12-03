@@ -343,7 +343,13 @@ valent_device_plugin_update_state (ValentDevicePlugin *plugin,
   priv->state = state;
   VALENT_DEVICE_PLUGIN_GET_CLASS (plugin)->update_state (plugin, state);
 
-  // FIXME: this is a terrible, awful, no good hack
+  /* Replay packets that arrived while a connection was being swapped (see
+   * valent_device_plugin_handle_packet()), or drop them if unpaired. Plugins
+   * send packets asynchronously, so replaying them here can't re-enter the
+   * device's plugin iteration.
+   *
+   * TODO: handle this in ValentDevice, so plugins never see the gap.
+   */
   if ((priv->state & VALENT_DEVICE_STATE_PAIRED) == 0)
     {
       g_queue_clear_full (&priv->packets, (GDestroyNotify)json_node_unref);

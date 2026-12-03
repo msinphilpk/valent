@@ -417,7 +417,11 @@ valent_context_clear (ValentContext *context)
 
   g_return_if_fail (VALENT_IS_CONTEXT (context));
 
-  /* FIXME: We have to be careful not to remove device config directories */
+  /* Never clear a root context: its directories hold every device's
+   * certificate and settings. Device contexts are safe to clear, because
+   * device IDs are validated (alphanumeric, `-` or `_`) and can't escape
+   * their directory.
+   */
   if (context->domain == NULL)
     return;
 
