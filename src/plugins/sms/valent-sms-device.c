@@ -418,14 +418,24 @@ valent_message_resource_from_json (ValentSmsDevice *self,
             {
               g_autoptr (EPhoneNumber) number = NULL;
 
+              /* Keep addresses that aren't phone numbers (short codes and
+               * alphanumeric senders) or can't be parsed (EDS built without
+               * phone number support): a thread without participants is not
+               * listed.
+               */
               number = e_phone_number_from_string (address_str, NULL, NULL);
-              if (number == NULL)
+              if (number != NULL)
                 {
-                  VALENT_NOTE ("invalid phone number \"%s\"", address_str);
-                  continue;
+                  medium_iri = e_phone_number_to_string (number,
+                                                         E_PHONE_NUMBER_FORMAT_RFC3966);
+                }
+              else
+                {
+                  VALENT_NOTE ("unparsed phone number \"%s\"", address_str);
+                  medium_iri = tracker_sparql_escape_uri_printf ("tel:%s",
+                                                                 address_str);
                 }
 
-              medium_iri = e_phone_number_to_string (number, E_PHONE_NUMBER_FORMAT_RFC3966);
               medium = tracker_resource_new (medium_iri);
               tracker_resource_set_uri (medium, "rdf:type", "nco:PhoneNumber");
               tracker_resource_set_string (medium, "nco:phoneNumber", address_str);
