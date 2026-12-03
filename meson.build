@@ -269,6 +269,13 @@ foreach define, function : config_h_functions
   config_h.set(define, cc.has_function(function, dependencies: libportal_dep))
 endforeach
 
+# libei 1.6 added the text events
+if libei_dep.found()
+  config_h.set('HAVE_EI_EVENT_TEXT',
+               cc.has_header_symbol('libei.h', 'EI_EVENT_TEXT_KEYSYM',
+                                    dependencies: libei_dep))
+endif
+
 if cc.has_argument('-fvisibility=hidden')
   config_h.set('_VALENT_EXTERN', '__attribute__((visibility("default"))) extern')
 endif

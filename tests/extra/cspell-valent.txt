@@ -154,3 +154,5 @@ nixpkgs
 notifyd
 swaync
 typelib
+evcode
+Ådahl

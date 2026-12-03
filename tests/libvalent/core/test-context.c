@@ -7,8 +7,6 @@
 #include <libvalent-test.h>
 
 
-static gboolean ready = FALSE;
-
 
 typedef struct
 {
@@ -30,7 +28,6 @@ data_fixture_tear_down (DataFixture   *fixture,
                         gconstpointer  user_data)
 {
   g_clear_object (&fixture->context);
-  ready = FALSE;
 }
 
 static void
