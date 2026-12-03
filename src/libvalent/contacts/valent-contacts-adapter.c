@@ -391,11 +391,13 @@ valent_contacts_adapter_destroy (ValentObject *object)
   g_clear_pointer (&priv->iri_pattern, g_regex_unref);
   g_clear_object (&priv->cancellable);
 
-  if (priv->connection != NULL)
-    {
-      tracker_sparql_connection_close (priv->connection);
-      g_clear_object (&priv->connection);
-    }
+  /* Don't call tracker_sparql_connection_close(): the connection is shared
+   * with thread/list models and their cursors, which may still be running
+   * after the adapter is destroyed. Closing it frees the database interface
+   * under them, and closing the cursor afterwards crashes. The connection
+   * closes itself when its last reference is dropped.
+   */
+  g_clear_object (&priv->connection);
 
   VALENT_OBJECT_CLASS (valent_contacts_adapter_parent_class)->destroy (object);
 }
