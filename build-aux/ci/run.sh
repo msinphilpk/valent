@@ -253,20 +253,7 @@ run_stage() {
         cp -r "${builddir}/_build/meson-logs" "${RUN_DIR}/${stage}-meson-logs"
     fi
 
-    # Keep the first attempt's log if failed tests were retried
-    if [ -f "${builddir}/testlog-first-attempt.txt" ]; then
-        cp "${builddir}/testlog-first-attempt.txt" \
-           "${RUN_DIR}/${stage}-testlog-first-attempt.txt"
-    fi
-
-    if [ "${status}" -eq 0 ] && [ -s "${builddir}/flaky" ]; then
-        local flaky
-        flaky="$(tr '\n' ' ' < "${builddir}/flaky")"
-        printf '%sPASS%s %s(%ss)%s  %sflaky: %s%s\n' "${C_OK}" "${C_OFF}" \
-               "${C_DIM}" "${elapsed}" "${C_OFF}" "${C_FAIL}" "${flaky% }" "${C_OFF}"
-        echo "${stage} PASS ${elapsed}s flaky: ${flaky% }" >> "${RUN_DIR}/summary"
-        FLAKY_TESTS+=("${flaky% }")
-    elif [ "${status}" -eq 0 ]; then
+    if [ "${status}" -eq 0 ]; then
         printf '%sPASS%s %s(%ss)%s\n' "${C_OK}" "${C_OFF}" "${C_DIM}" "${elapsed}" "${C_OFF}"
         echo "${stage} PASS ${elapsed}s" >> "${RUN_DIR}/summary"
     else
@@ -328,7 +315,6 @@ log "    stages: ${STAGES[*]}"
 } > "${RUN_DIR}/info"
 
 FAILED=0
-FLAKY_TESTS=()
 for stage in "${STAGES[@]}"; do
     if ! run_stage "${stage}"; then
         FAILED=1
@@ -343,9 +329,6 @@ find "${CACHE}/runs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | \
 
 if [ "${FAILED}" -eq 0 ]; then
     log "${C_OK}==> All stages passed${C_OFF}  (logs: ${RUN_DIR})"
-    if [ ${#FLAKY_TESTS[@]} -gt 0 ]; then
-        log "    note: flaky tests passed on retry: ${FLAKY_TESTS[*]}"
-    fi
 else
     log "${C_FAIL}==> Pipeline failed${C_OFF}  (logs: ${RUN_DIR})"
 fi

@@ -45,53 +45,13 @@ run_tests() {
     local builddir="$1"
     shift
 
-    local -a failed_tests
-
-    if dbus-run-session -- xwfb-run -- \
-           meson test -C "${builddir}" \
-                      --no-rebuild \
-                      --print-errorlogs \
-                      --num-processes "${JOBS}" \
-                      --timeout-multiplier 2 \
-                      "$@"; then
-        return 0
-    fi
-
-    # Retry the failed tests once, serially. A test that passes on retry is
-    # reported as flaky (see /build/flaky) rather than failing the stage; a
-    # test that fails twice still fails it.
-    mapfile -t failed_tests < <(python3 - "${builddir}/meson-logs/testlog.json" <<'EOF'
-import json, sys
-names = set()
-with open(sys.argv[1], encoding='utf-8') as log:
-    for line in log:
-        test = json.loads(line)
-        if test.get('result') not in ('OK', 'SKIP', 'EXPECTEDFAIL'):
-            # "project:suite / name" -> "name", as `meson test` expects
-            names.add(test['name'].split(' / ')[-1])
-print('\n'.join(sorted(names)))
-EOF
-    )
-
-    if [ ${#failed_tests[@]} -eq 0 ]; then
-        return 1
-    fi
-
-    cp "${builddir}/meson-logs/testlog.txt" /build/testlog-first-attempt.txt
-    step "Retrying failed tests once: ${failed_tests[*]}"
-    if dbus-run-session -- xwfb-run -- \
-           meson test -C "${builddir}" \
-                      --no-rebuild \
-                      --print-errorlogs \
-                      --num-processes 1 \
-                      --timeout-multiplier 2 \
-                      "${failed_tests[@]}"; then
-        printf '%s\n' "${failed_tests[@]}" > /build/flaky
-        echo "FLAKY: ${failed_tests[*]} failed once, then passed"
-        return 0
-    fi
-
-    return 1
+    dbus-run-session -- xwfb-run -- \
+        meson test -C "${builddir}" \
+                   --no-rebuild \
+                   --print-errorlogs \
+                   --num-processes "${JOBS}" \
+                   --timeout-multiplier 2 \
+                   "$@"
 }
 
 stage_lint() {

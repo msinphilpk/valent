@@ -26,13 +26,16 @@ commits since 2026-03-15).
   link, clipboard both ways, and mounting the phone's storage (SFTP) all
   work. The log had no warnings or critical messages.
 * Private vulnerability reporting enabled on GitHub.
+* Fixed the flaky SMS test (#853), which was a use-after-free shared with
+  the contacts code; removed the CI's test retry. The full suite passed 5
+  times in a row (350/350) without it.
 
 ### 2026-12-02 (session 1)
 
 Stacked branches `fork/stabilize` (bug fixes, roadmap, test fixes, local CI)
 and `fork/rename` (rename to `valent-ms`, updated docs), with the local CI
 green on all 70 test suites. `test-sms-plugin` is a known pre-existing flake;
-the CI retries it once and reports it.
+the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
@@ -42,11 +45,7 @@ the CI retries it once and reports it.
    `msinphilpk/valent` URLs). Leave Actions disabled.
 3. ~~**First Flatpak build** and phone smoke test~~ (done 2026-12-03).
    Still untested: media control, and running outside GNOME.
-4. **Fix the SMS flake (#853):** see Phase 0. Start from
-   `valent_messages_adapter_get_item()`. gdb under `meson test --wrapper`
-   was too slow in the container last time; try running the test binary
-   directly with `G_DEBUG=fatal-criticals`, or an ASan build (`run.sh asan`).
-   Then remove the retry in `build-aux/ci/stages.sh`.
+4. ~~**Fix the SMS flake (#853)**~~ (done 2026-12-03; see Phase 0).
 5. **Rest of Phase 0:** #1082 (notification icons outside GNOME),
    #1031 (activation token), #1074, #820, and the lifetime `FIXME`s.
 6. **Phase 1, DE independence:** start with the clipboard adapter for
@@ -131,14 +130,15 @@ Remaining:
       startup stall and portal background-kill on GNOME).
 - [ ] **#1074** `cannot create new instance of invalid`.
 - [ ] **#820** Wrong API version reported.
-- [ ] **#853** Message threads corrupted when switching while loading.
-      Probably the same bug as the flaky `test-sms-plugin`
-      (`/plugins/sms/handle-request`). It fails on `main` too, with
-      `g_object_ref: assertion 'G_IS_OBJECT (object)' failed` or a hang, after
-      the test drops a thread model. Suspect:
-      `valent_messages_adapter_get_item()` builds a new `ValentMessageThread`
-      for every call, all sharing one `TrackerNotifier`. The local CI retries
-      it once and reports it as flaky; fix it, then drop the retry.
+- [x] **#853** Flaky `test-sms-plugin` (fixed 2026-12-03). The messages and
+      contacts adapters called `tracker_sparql_connection_close()` in
+      `destroy()`, freeing the database under cursors that thread and
+      contact-list models still had open; closing those cursors then crashed
+      (`tracker_db_cursor_close`). ASan showed it in `test-sms-plugin` (2/30)
+      and `test-contacts-component` (5/30); after the fix, 0/120. The adapters
+      now only drop their reference. The CI retry is removed. The UI symptom
+      in #853 (threads corrupted when switching while loading) still needs
+      checking against the app.
 - [ ] Audit the `FIXME`s that describe lifetime hazards:
       `sftp/valent-sftp-plugin.c:840` (device in destruction),
       `valent-device-plugin.c:346`, `valent-context.c:420` (config dir removal).
