@@ -36,6 +36,8 @@ commits since 2026-03-15).
   Flatpak build.
 * Reproduced and fixed #1074 in a Chimera Linux container, plus four
   portability bugs found there (see Phase 0). #820 closed as won't fix.
+* Stopped with `main` at `5136b2f1` (pushed). Phase 0 exit criteria still
+  open: ASan rerun and a first TSan run (see the list below).
 
 ### 2026-12-02 (session 1)
 
@@ -46,17 +48,18 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-1. ~~**Merge and push**~~ (done 2026-12-03).
-2. **GitHub settings (owner):** ~~enable private vulnerability reporting~~
-   (done 2026-12-03). Optionally rename the repo to `valent-ms` (then update the
-   `msinphilpk/valent` URLs). Leave Actions disabled.
-3. ~~**First Flatpak build** and phone smoke test~~ (done 2026-12-03).
-   Still untested: media control, and running outside GNOME.
-4. ~~**Fix the SMS flake (#853)**~~ (done 2026-12-03; see Phase 0).
-5. ~~**Rest of Phase 0**~~ (done 2026-12-03; #820 won't fix). Follow-ups:
-   the two Chimera test failures (see #1074), and telephony contact
-   avatars outside GNOME (see #1082).
-6. **Phase 1, DE independence:** start with the clipboard adapter for
+Phase 0's issues are all closed, but its exit criteria are not yet met.
+
+1. **ASan:** rerun the full suite (`run.sh asan`). It last passed before the
+   notification, activation, libdex and SPARQL changes.
+2. **TSan:** never run. Add a `tsan` stage to `build-aux/ci/` (or use the
+   ThreadSanitizer Flatpak manifest), run it, and triage the reports.
+3. **#853 UI symptom:** check in the app, with real messages, that threads
+   aren't mixed up when switching while one loads.
+4. **Chimera leftovers** (see #1074 in Phase 0): `media-remote` with
+   libadwaita 1.10, and the themed icon upload in `send-notification`.
+5. **Telephony avatars outside GNOME:** same `GBytesIcon` problem as #1082.
+6. Then **Phase 1, DE independence:** the clipboard adapter for
    `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
 
 Open decisions: whether to install `libvalent` privately (so native
