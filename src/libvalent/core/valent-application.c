@@ -31,6 +31,7 @@ struct _ValentApplication
 
   GHashTable    *plugins;
   ValentContext *plugins_context;
+  char          *activation_token;
 };
 
 G_DEFINE_FINAL_TYPE (ValentApplication, valent_application, G_TYPE_APPLICATION)
@@ -171,6 +172,38 @@ valent_application_activate (GApplication *application)
     }
 
   g_debug ("%s(): unhandled activation", G_STRFUNC);
+}
+
+static void
+valent_application_before_emit (GApplication *application,
+                                GVariant     *platform_data)
+{
+  ValentApplication *self = VALENT_APPLICATION (application);
+  const char *token = NULL;
+
+  /* Keep the token the launcher passed with the request, so the window it
+   * presents can use it, as `GtkApplication` does. Without it, a new token is
+   * requested and the shell waits for the launch to time out.
+   */
+  if (!g_variant_lookup (platform_data, "activation-token", "&s", &token))
+    g_variant_lookup (platform_data, "desktop-startup-id", "&s", &token);
+
+  g_set_str (&self->activation_token, token);
+
+  G_APPLICATION_CLASS (valent_application_parent_class)->before_emit (application,
+                                                                    platform_data);
+}
+
+static void
+valent_application_after_emit (GApplication *application,
+                               GVariant     *platform_data)
+{
+  ValentApplication *self = VALENT_APPLICATION (application);
+
+  g_clear_pointer (&self->activation_token, g_free);
+
+  G_APPLICATION_CLASS (valent_application_parent_class)->after_emit (application,
+                                                                   platform_data);
 }
 
 static void
@@ -350,6 +383,7 @@ valent_application_dispose (GObject *object)
   g_hash_table_remove_all (self->plugins);
   g_clear_pointer (&self->plugins, g_hash_table_unref);
   g_clear_object (&self->plugins_context);
+  g_clear_pointer (&self->activation_token, g_free);
 
   G_OBJECT_CLASS (valent_application_parent_class)->dispose (object);
 }
@@ -364,6 +398,8 @@ valent_application_class_init (ValentApplicationClass *klass)
   object_class->dispose = valent_application_dispose;
 
   application_class->activate = valent_application_activate;
+  application_class->before_emit = valent_application_before_emit;
+  application_class->after_emit = valent_application_after_emit;
   application_class->startup = valent_application_startup;
   application_class->shutdown = valent_application_shutdown;
   application_class->open = valent_application_open;
@@ -388,3 +424,23 @@ _valent_application_new (void)
                        NULL);
 }
 
+/**
+ * _valent_application_get_activation_token: (skip)
+ * @application: a `ValentApplication`
+ *
+ * Get the activation token of the request being handled.
+ *
+ * This is the `activation-token` (or `desktop-startup-id`) the launcher
+ * passed with the activation, file open or action request currently being
+ * handled, or %NULL. Application plugins should pass it to the window they
+ * present, with gtk_window_set_startup_id().
+ *
+ * Returns: (transfer none) (nullable): an activation token
+ */
+const char *
+_valent_application_get_activation_token (ValentApplication *application)
+{
+  g_return_val_if_fail (VALENT_IS_APPLICATION (application), NULL);
+
+  return application->activation_token;
+}

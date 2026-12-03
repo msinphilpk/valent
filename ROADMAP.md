@@ -31,6 +31,9 @@ commits since 2026-03-15).
   times in a row (350/350) without it.
 * Audited the three lifetime `FIXME`s (none live; replaced with comments)
   and fixed SFTP not recognizing an existing mount.
+* Fixed notification icons outside GNOME (#1082) and the ignored
+  activation token (#1031); both checked on the desktop with a local
+  Flatpak build.
 
 ### 2026-12-02 (session 1)
 
@@ -48,8 +51,8 @@ the CI retried it once and reported it (fixed and removed in session 2).
 3. ~~**First Flatpak build** and phone smoke test~~ (done 2026-12-03).
    Still untested: media control, and running outside GNOME.
 4. ~~**Fix the SMS flake (#853)**~~ (done 2026-12-03; see Phase 0).
-5. **Rest of Phase 0:** #1082 (notification icons outside GNOME),
-   #1031 (activation token), #1074, #820. (Lifetime `FIXME`s done.)
+5. **Rest of Phase 0:** #1074, #820. (#1082, #1031 and the lifetime
+   `FIXME`s done.)
 6. **Phase 1, DE independence:** start with the clipboard adapter for
    `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
 
@@ -125,11 +128,15 @@ Remaining:
       headless display. Fixed along the way: dbusmock fixtures stalling on an
       unread stdout pipe (made `test-battery` hang), and a race in
       `test-lan-plugin` that left an identity read pending on the stream.
-- [ ] **#1082** Notification icons missing outside GNOME. `GBytesIcon` is
-      dropped by GLib's freedesktop backend. The icon is already cached on
-      disk, so pass a `GFileIcon` for the cache path.
-- [ ] **#1031** Use the activation token passed to `Activate` (avoids a 15 s
-      startup stall and portal background-kill on GNOME).
+- [x] **#1082** Notification icons missing outside GNOME (fixed 2026-12-03).
+      GLib's freedesktop backend drops `GBytesIcon`; cached icons are now
+      passed as a `GFileIcon`. Checked with `GNOTIFICATION_BACKEND=freedesktop`
+      and the portal. The telephony plugin's contact avatars still use a
+      `GBytesIcon` and have the same problem.
+- [x] **#1031** Use the activation token passed to `Activate` (fixed
+      2026-12-03). `ValentApplication` keeps it from `before_emit()` and the
+      GNOME plugin presents windows with it; no more "is ready" notification
+      or 15 s stall when launched from the shell.
 - [ ] **#1074** `cannot create new instance of invalid`.
 - [ ] **#820** Wrong API version reported.
 - [x] **#853** Flaky `test-sms-plugin` (fixed 2026-12-03). The messages and

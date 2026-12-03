@@ -32,6 +32,25 @@ struct _ValentGNOMEApplication
 
 G_DEFINE_FINAL_TYPE (ValentGNOMEApplication, valent_gnome_application, VALENT_TYPE_APPLICATION_PLUGIN)
 
+/*
+ * Present @window with the activation token of the request being handled, if
+ * any, so the shell focuses it and considers the launch complete.
+ */
+static void
+valent_gnome_application_present (ValentGNOMEApplication *self,
+                                  GtkWindow              *window)
+{
+  const char *token = NULL;
+
+  if (VALENT_IS_APPLICATION (self->application))
+    token = _valent_application_get_activation_token (VALENT_APPLICATION (self->application));
+
+  if (token != NULL)
+    gtk_window_set_startup_id (window, token);
+
+  gtk_window_present (window);
+}
+
 
 /*
  * GActions
@@ -65,7 +84,7 @@ main_window_action (GSimpleAction *action,
         }
     }
 
-  gtk_window_present (self->main_window);
+  valent_gnome_application_present (self, self->main_window);
   gtk_widget_activate_action_variant (GTK_WIDGET (self->main_window),
                                       "win.page",
                                       parameter);
@@ -89,7 +108,7 @@ input_remote_action (GSimpleAction *action,
                                  (gpointer)&self->input_remote);
     }
 
-  gtk_window_present (self->input_remote);
+  valent_gnome_application_present (self, self->input_remote);
 }
 
 static void
@@ -111,7 +130,7 @@ media_window_action (GSimpleAction *action,
                                  (gpointer)&self->media_window);
     }
 
-  gtk_window_present (self->media_window);
+  valent_gnome_application_present (self, self->media_window);
 }
 
 static void
@@ -130,7 +149,7 @@ messages_window_action (GSimpleAction *action,
                                  (gpointer)&self->messages_window);
     }
 
-  gtk_window_present (self->messages_window);
+  valent_gnome_application_present (self, self->messages_window);
 }
 
 static void
@@ -169,7 +188,7 @@ valent_share_target_present (ValentGNOMEApplication *self,
                            G_CONNECT_DEFAULT);
   g_ptr_array_add (self->windows, window);
 
-  gtk_window_present (window);
+  valent_gnome_application_present (self, window);
 }
 
 static inline void

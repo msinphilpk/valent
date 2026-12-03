@@ -19,6 +19,8 @@ VALENT_AVAILABLE_IN_1_0
 G_DECLARE_FINAL_TYPE (ValentApplication, valent_application, VALENT, APPLICATION, GApplication)
 
 VALENT_AVAILABLE_IN_1_0
-GApplication * _valent_application_new (void);
+GApplication * _valent_application_new                  (void);
+VALENT_AVAILABLE_IN_1_0
+const char   * _valent_application_get_activation_token (ValentApplication *application);
 
 G_END_DECLS
