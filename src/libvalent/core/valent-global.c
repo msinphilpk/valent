@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include <gio/gio.h>
+#include <libdex.h>
 #include <libpeas.h>
 #include <libportal/portal.h>
 
@@ -75,6 +76,12 @@ valent_get_plugin_engine (void)
     {
       const char *loaders_env = NULL;
       unsigned int n_plugins = 0;
+
+      /* libdex must be initialized before any plugin uses it. Without it,
+       * libdex 1.2 fails to create a rejected future (as when spawning a fiber
+       * fails) with "cannot create new instance of invalid type" (#1074).
+       */
+      dex_init ();
 
       default_engine = peas_engine_get_default ();
       g_object_add_weak_pointer (G_OBJECT (default_engine),
