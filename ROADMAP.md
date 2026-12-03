@@ -19,8 +19,13 @@ commits since 2026-03-15).
 * The release Flatpak manifest still built upstream's repository, and the
   API docs linked to upstream's source; both now point to
   `msinphilpk/valent`.
-* First Flatpak build of the release manifest started (GNOME 49 SDK
-  installed for the user from Flathub).
+* First Flatpak build of the release manifest succeeded (GNOME 49 SDK
+  installed for the user from Flathub; build dir `~/.cache/valent-ms-flatpak`).
+* Smoke test with a real phone (Pixel 11, KDE Connect for Android), GSConnect
+  disabled: pairing, notifications, file share both ways, opening a shared
+  link, clipboard both ways, and mounting the phone's storage (SFTP) all
+  work. The log had no warnings or critical messages.
+* Private vulnerability reporting enabled on GitHub.
 
 ### 2026-12-02 (session 1)
 
@@ -32,13 +37,11 @@ the CI retries it once and reports it.
 ### Next session, in order
 
 1. ~~**Merge and push**~~ (done 2026-12-03).
-2. **GitHub settings (owner):** enable private vulnerability reporting.
-   Optionally rename the repo to `valent-ms` (then update the
+2. **GitHub settings (owner):** ~~enable private vulnerability reporting~~
+   (done 2026-12-03). Optionally rename the repo to `valent-ms` (then update the
    `msinphilpk/valent` URLs). Leave Actions disabled.
-3. **First Flatpak build** of `build-aux/flatpak/io.github.msinphilpk.ValentMS.json`
-   with `flatpak-builder`, then a smoke test with a real phone: pairing,
-   notifications, share, clipboard. The manifest targets GNOME 49; this
-   machine has the GNOME 49 runtime and the GNOME 50 SDK installed.
+3. ~~**First Flatpak build** and phone smoke test~~ (done 2026-12-03).
+   Still untested: media control, and running outside GNOME.
 4. **Fix the SMS flake (#853):** see Phase 0. Start from
    `valent_messages_adapter_get_item()`. gdb under `meson test --wrapper`
    was too slow in the container last time; try running the test binary
