@@ -218,6 +218,7 @@ static gboolean
 sftp_session_find (ValentSftpPlugin *self)
 {
   g_autofree char *host = NULL;
+  g_autofree char *host_escaped = NULL;
   g_autofree char *host_pattern = NULL;
   g_autoptr (GRegex) regex = NULL;
   g_autolist (GMount) mounts = NULL;
@@ -228,8 +229,11 @@ sftp_session_find (ValentSftpPlugin *self)
   if ((host = get_device_host (self)) == NULL)
     return FALSE;
 
-  // TODO: is this reasonable?
-  host_pattern = g_strdup_printf ("sftp://(%s):([22-65535])", host);
+  /* Match the URI built by `sftp_session_new()` for this host, on any port
+   * (KDE Connect uses 1739-1764).
+   */
+  host_escaped = g_regex_escape_string (host, -1);
+  host_pattern = g_strdup_printf ("^sftp://%s:[0-9]{1,5}/", host_escaped);
   regex = g_regex_new (host_pattern, G_REGEX_OPTIMIZE, 0, NULL);
 
   /* Search through each mount in the volume monitor... */
@@ -837,7 +841,10 @@ valent_sftp_plugin_update_state (ValentDevicePlugin *plugin,
 
   valent_extension_toggle_actions (VALENT_EXTENSION (plugin), available);
 
-  // FIXME: device may be in destruction when `get_device_host()` is invoked
+  /* This may run while the device is being destroyed, as its channels are
+   * closed. That is safe: `get_device_host()` reads the device's channel list,
+   * which is only freed when the device is finalized, after its plugins.
+   */
   valent_sftp_plugin_update_menu (self);
 
   if (available)
