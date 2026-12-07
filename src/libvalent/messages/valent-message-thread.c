@@ -93,6 +93,7 @@ valent_message_thread_load_message_cb (GObject      *object,
                                        gpointer      user_data)
 {
   ValentMessageThread *self = VALENT_MESSAGE_THREAD (object);
+  GCancellable *cancellable = g_task_get_cancellable (G_TASK (result));
   g_autoptr (ValentMessage) message = NULL;
   int64_t latest_date = 0;
   GSequenceIter *it;
@@ -102,11 +103,10 @@ valent_message_thread_load_message_cb (GObject      *object,
   message = g_task_propagate_pointer (G_TASK (result), &error);
   if (message == NULL)
     {
-      if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-        {
-          const char *urn = g_task_get_task_data (G_TASK (result));
-          g_warning ("%s(): %s: %s", G_STRFUNC, urn, error->message);
-        }
+      if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
+          !g_cancellable_is_cancelled (cancellable) &&
+          !valent_object_in_destruction (VALENT_OBJECT (self)))
+        g_warning ("%s(): %s: %s", G_STRFUNC, self->iri, error->message);
 
       return;
     }
@@ -297,13 +297,18 @@ static void
 valent_message_thread_load_message (ValentMessageThread *self,
                                     const char          *iri)
 {
+  g_autoptr (GCancellable) cancellable = NULL;
   g_autoptr (GTask) task = NULL;
   GError *error = NULL;
 
   g_assert (VALENT_IS_MESSAGE_THREAD (self));
   g_assert (iri != NULL);
 
-  task = g_task_new (self, self->cancellable, valent_message_thread_load_message_cb, NULL);
+  if (self->connection == NULL || valent_object_in_destruction (VALENT_OBJECT (self)))
+    return;
+
+  cancellable = valent_object_ref_cancellable (VALENT_OBJECT (self));
+  task = g_task_new (self, cancellable, valent_message_thread_load_message_cb, NULL);
   g_task_set_source_tag (task, valent_message_thread_load_message);
 
   if (self->get_message_stmt == NULL)
@@ -311,7 +316,7 @@ valent_message_thread_load_message (ValentMessageThread *self,
       self->get_message_stmt =
         tracker_sparql_connection_load_statement_from_gresource (self->connection,
                                                                  GET_MESSAGE_RQ,
-                                                                 self->cancellable,
+                                                                 cancellable,
                                                                  &error);
     }
 
@@ -323,7 +328,7 @@ valent_message_thread_load_message (ValentMessageThread *self,
 
   tracker_sparql_statement_bind_string (self->get_message_stmt, "iri", iri);
   tracker_sparql_statement_execute_async (self->get_message_stmt,
-                                          self->cancellable,
+                                          cancellable,
                                           (GAsyncReadyCallback) execute_get_message_cb,
                                           g_object_ref (task));
 }

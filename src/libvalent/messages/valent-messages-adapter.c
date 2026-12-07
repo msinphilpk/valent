@@ -73,6 +73,15 @@ typedef enum
 
 static GParamSpec *properties[PROP_CONNECTION + 1] = { NULL, };
 
+static inline void
+_valent_object_deref (gpointer data)
+{
+  if (!valent_object_in_destruction (VALENT_OBJECT (data)))
+    valent_object_destroy (VALENT_OBJECT (data));
+
+  g_object_unref (data);
+}
+
 static void
 valent_messages_adapter_load_thread_cb (GObject      *object,
                                         GAsyncResult *result,
@@ -744,6 +753,15 @@ valent_messages_adapter_destroy (ValentObject *object)
       g_clear_object (&priv->notifier);
     }
 
+  /* Destroy owned threads before subclasses clear caches or drop state */
+  for (unsigned int i = 0; i < priv->items->len; i++)
+    {
+      ValentObject *item = g_ptr_array_index (priv->items, i);
+
+      if (!valent_object_in_destruction (item))
+        valent_object_destroy (item);
+    }
+
   /* Don't call tracker_sparql_connection_close(): the connection is shared
    * with thread/list models and their cursors, which may still be running
    * after the adapter is destroyed. Closing it frees the database interface
@@ -866,7 +884,7 @@ valent_messages_adapter_init (ValentMessagesAdapter *self)
 {
   ValentMessagesAdapterPrivate *priv = valent_messages_adapter_get_instance_private (self);
 
-  priv->items = g_ptr_array_new_with_free_func (g_object_unref);
+  priv->items = g_ptr_array_new_with_free_func (_valent_object_deref);
 }
 
 /**
