@@ -286,11 +286,13 @@ valent_telephony_plugin_update_media_state (ValentTelephonyPlugin *self,
 }
 
 static GIcon *
-valent_telephony_plugin_get_event_icon (JsonNode   *packet,
-                                        const char *event)
+valent_telephony_plugin_get_event_icon (ValentTelephonyPlugin *self,
+                                        JsonNode              *packet,
+                                        const char            *event)
 {
   const char *phone_thumbnail = NULL;
 
+  g_assert (VALENT_IS_TELEPHONY_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
 
   if (valent_packet_get_string (packet, "phoneThumbnail", &phone_thumbnail))
@@ -301,7 +303,33 @@ valent_telephony_plugin_get_event_icon (JsonNode   *packet,
       data = g_base64_decode (phone_thumbnail, &data_len);
       if (data_len > 0)
         {
+          ValentContext *context = NULL;
+          g_autofree char *checksum = NULL;
+          g_autoptr (GFile) file = NULL;
           g_autoptr (GBytes) bytes = NULL;
+
+          /* Prefer a file icon in the cache: GLib's freedesktop notification
+           * backend (used outside GNOME and the portal) drops `GBytesIcon`,
+           * but passes a file path.
+           */
+          context = valent_extension_get_context (VALENT_EXTENSION (self));
+          checksum = g_compute_checksum_for_data (G_CHECKSUM_SHA256,
+                                                  data,
+                                                  data_len);
+          file = valent_context_get_cache_file (context, checksum);
+
+          if (file != NULL &&
+              (g_file_query_exists (file, NULL) ||
+               g_file_replace_contents (file,
+                                        (const char *)data,
+                                        data_len,
+                                        NULL,
+                                        FALSE,
+                                        G_FILE_CREATE_PRIVATE,
+                                        NULL,
+                                        NULL,
+                                        NULL)))
+            return g_file_icon_new (file);
 
           bytes = g_bytes_new_take (g_steal_pointer (&data), data_len);
 
@@ -383,7 +411,7 @@ valent_telephony_plugin_handle_telephony (ValentTelephonyPlugin *self,
    * while the telephony plugin must handle incoming and ongoing calls.
    */
   notification = g_notification_new (sender);
-  icon = valent_telephony_plugin_get_event_icon (packet, event);
+  icon = valent_telephony_plugin_get_event_icon (self, packet, event);
   g_notification_set_icon (notification, icon);
 
   if (g_str_equal (event, "ringing"))
