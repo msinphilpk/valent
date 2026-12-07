@@ -5,11 +5,30 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-02. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-07. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-07 (session 3)
+
+* Re-ran `build-aux/ci/run.sh asan` on `4bb6415f`: 70/70 passed.
+* Added a `tsan` stage to `build-aux/ci/` (`Containerfile` builds
+  TSan-instrumented `glib-2-86` and `glib-networking` `glib-2-80` into
+  `/opt/tsan/lib`, passed via `-Dtests_libdir=/opt/tsan/lib` in `stages.sh`).
+* TSan caught a teardown race in `test-messages-component`:
+  `valent_message_thread_load_message()` passed `self->cancellable` (`NULL`
+  before lazy-loading), leaving queries uncancelled while
+  `ValentMockMessagesAdapter` cleared `meta.db` on destroy. Switched it to
+  `valent_object_ref_cancellable()`, guarded destruction, and had
+  `ValentMessagesAdapter` destroy owned threads in `destroy()`.
+* Full local CI (`lint`, `build`, `test`, `asan`, `tsan`) passes 70/70 with 0
+  ThreadSanitizer warnings.
+* Fixed telephony contact avatars outside GNOME (`valent-telephony-plugin.c`):
+  cached decoded `phoneThumbnail` bytes by SHA-256 in the plugin's
+  `ValentContext` cache and passed a `GFileIcon` instead of `GBytesIcon` (with
+  `GBytesIcon` fallback if caching fails), matching #1082.
 
 ### 2026-12-03 (session 2)
 
@@ -48,18 +67,15 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0's issues are all closed, but its exit criteria are not yet met.
+Phase 0 exit criteria (CI, ASan, and TSan all 70/70 green) are met. Remaining
+manual/container follow-ups and Phase 1 start:
 
-1. **ASan:** rerun the full suite (`run.sh asan`). It last passed before the
-   notification, activation, libdex and SPARQL changes.
-2. **TSan:** never run. Add a `tsan` stage to `build-aux/ci/` (or use the
-   ThreadSanitizer Flatpak manifest), run it, and triage the reports.
-3. **#853 UI symptom:** check in the app, with real messages, that threads
+1. **#853 UI symptom:** check in the app, with real messages, that threads
    aren't mixed up when switching while one loads.
-4. **Chimera leftovers** (see #1074 in Phase 0): `media-remote` with
-   libadwaita 1.10, and the themed icon upload in `send-notification`.
-5. **Telephony avatars outside GNOME:** same `GBytesIcon` problem as #1082.
-6. Then **Phase 1, DE independence:** the clipboard adapter for
+2. **Chimera leftovers** (see #1074 in Phase 0): `media-remote` with
+   libadwaita 1.10, and the themed icon upload in `send-notification`
+   (`_gtk_icon_theme_get_largest_file()` needs a file-backed icon theme entry).
+3. Then **Phase 1, DE independence:** the clipboard adapter for
    `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
 
 Open decisions: whether to install `libvalent` privately (so native
@@ -138,7 +154,9 @@ Remaining:
       GLib's freedesktop backend drops `GBytesIcon`; cached icons are now
       passed as a `GFileIcon`. Checked with `GNOTIFICATION_BACKEND=freedesktop`
       and the portal. The telephony plugin's contact avatars still use a
-      `GBytesIcon` and have the same problem.
+      `GBytesIcon` and have the same problem (fixed 2026-12-07 in
+      `valent-telephony-plugin.c` by caching `phoneThumbnail` in the plugin
+      context cache as a `GFileIcon`).
 - [x] **#1031** Use the activation token passed to `Activate` (fixed
       2026-12-03). `ValentApplication` keeps it from `before_emit()` and the
       GNOME plugin presents windows with it; no more "is ready" notification
