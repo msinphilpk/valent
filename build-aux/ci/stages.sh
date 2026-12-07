@@ -125,6 +125,26 @@ stage_asan() {
     run_tests /build/_build
 }
 
+stage_tsan() {
+    local tsan_args=()
+
+    if [ "${COMPILER}" = "gcc" ] && [ -d /opt/tsan/lib ]; then
+        tsan_args+=(-Dtests_libdir=/opt/tsan/lib)
+    fi
+
+    step "ThreadSanitizer build (${COMPILER})"
+    meson setup -Db_sanitize=thread \
+                -Db_lundef=false \
+                -Dintrospection=false \
+                -Dtests=true \
+                "${tsan_args[@]}" \
+                /build/_build && \
+    meson compile -C /build/_build || return 1
+
+    step "Tests under ThreadSanitizer"
+    run_tests /build/_build
+}
+
 stage_analyzer() {
     if [ "${COMPILER}" != "gcc" ]; then
         echo "the analyzer stage needs gcc (got ${COMPILER})"
@@ -163,7 +183,7 @@ stage_cppcheck() {
 }
 
 case "${STAGE}" in
-    lint|build|test|asan|analyzer|cppcheck)
+    lint|build|test|asan|tsan|analyzer|cppcheck)
         "stage_${STAGE}"
         ;;
     *)

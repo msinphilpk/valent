@@ -20,6 +20,7 @@ Stages:
   build      release build with API documentation
   test       debug build and full test suite under a headless display
   asan       AddressSanitizer + UBSan build and test suite
+  tsan       ThreadSanitizer build and test suite
   analyzer   build with the GCC static analyzer (-fanalyzer)
   cppcheck   cppcheck over src/
 
@@ -49,7 +50,7 @@ FAIL_FAST=0
 KEEP=0
 REBUILD_IMAGE=0
 STAGES=()
-ALL_STAGES=(lint build test asan analyzer cppcheck)
+ALL_STAGES=(lint build test asan tsan analyzer cppcheck)
 DEFAULT_STAGES=(lint build test)
 
 while [ $# -gt 0 ]; do

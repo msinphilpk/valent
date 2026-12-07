@@ -19,4 +19,29 @@ RUN npm install --global --no-fund --no-audit \
         cspell @commitlint/cli @commitlint/config-conventional && \
     npm cache clean --force
 
+# Instrumented GLib and glib-networking for ThreadSanitizer tests
+RUN git clone --depth 1 --branch glib-2-86 https://gitlab.gnome.org/GNOME/glib.git /tmp/glib && \
+    meson setup /tmp/glib/_build /tmp/glib \
+                --prefix=/opt/tsan \
+                --libdir=lib \
+                -Db_sanitize=thread \
+                -Ddocumentation=false \
+                -Dintrospection=disabled \
+                -Dman-pages=disabled \
+                -Dtests=false \
+                -Dwerror=false && \
+    meson compile -C /tmp/glib/_build && \
+    meson install -C /tmp/glib/_build && \
+    rm -rf /tmp/glib && \
+    git clone --depth 1 --branch glib-2-80 https://gitlab.gnome.org/GNOME/glib-networking.git /tmp/glib-networking && \
+    PKG_CONFIG_PATH=/opt/tsan/lib/pkgconfig \
+    meson setup /tmp/glib-networking/_build /tmp/glib-networking \
+                --prefix=/opt/tsan \
+                --libdir=lib \
+                -Db_sanitize=thread \
+                -Dwerror=false && \
+    meson compile -C /tmp/glib-networking/_build && \
+    meson install -C /tmp/glib-networking/_build && \
+    rm -rf /tmp/glib-networking
+
 ENV CCACHE_DIR=/ccache
