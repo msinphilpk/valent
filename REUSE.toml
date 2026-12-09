@@ -22,3 +22,15 @@ SPDX-FileCopyrightText = "Red Hat, Inc."
 SPDX-License-Identifier = "CC-BY-SA-3.0"
 SPDX-FileComment = "Created by Richard Hughes"
 
+[[annotations]]
+path = "src/plugins/wayland/protocols/ext-data-control-v1.xml"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2018 Simon Ser", "2019 Ivan Molodetskikh", "2024 Neal Gompa"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "src/plugins/wayland/protocols/wlr-data-control-unstable-v1.xml"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2018 Simon Ser", "2019 Ivan Molodetskikh"]
+SPDX-License-Identifier = "MIT"
+

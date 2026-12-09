@@ -45,6 +45,7 @@ plugins = [
   'sms',
   'systemvolume',
   'telephony',
+  'wayland',
   'xdp',
 ]
 

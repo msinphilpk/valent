@@ -28,6 +28,7 @@ plugin_tests = [
   'sms',
   'systemvolume',
   'telephony',
+  'wayland',
   # 'xdp',
 ]
 

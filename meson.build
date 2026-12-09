@@ -205,6 +205,15 @@ xkbcommon_dep = dependency('xkbcommon',
    version: xkbcommon_version,
   required: false,
 )
+wayland_client_dep = dependency('wayland-client',
+  required: false,
+)
+wayland_server_dep = dependency('wayland-server',
+  required: false,
+)
+wayland_scanner = find_program('wayland-scanner',
+  required: false,
+)
 
 # Debugging & Testing
 libsysprof_capture_dep = dependency('sysprof-capture-4',

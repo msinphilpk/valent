@@ -77,6 +77,7 @@ src/plugins/sms/sms.plugin.desktop.in
 src/plugins/systemvolume/systemvolume.plugin.desktop.in
 src/plugins/telephony/telephony.plugin.desktop.in
 src/plugins/telephony/valent-telephony-plugin.c
+src/plugins/wayland/wayland.plugin.desktop.in
 src/plugins/xdp/valent-xdp-background.c
 src/plugins/xdp/xdp.plugin.desktop.in
 # Please do not remove this file from POTFILES.in. Run "git submodule init && git submodule update" to get it.

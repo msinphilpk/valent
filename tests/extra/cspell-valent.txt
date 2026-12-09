@@ -98,6 +98,9 @@ systemvolume
 namev
 sinklist
 
+# src/plugins/wayland
+zwlr
+
 # TODO
 iriv
 naddr

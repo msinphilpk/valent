@@ -26,6 +26,7 @@
         "LICENSES/**",
         "po/**",
         "src/plugins/mousepad/valent-mousepad-keydef.*",
+        "src/plugins/wayland/protocols/**",
         "subprojects/**",
         "tests/**",
         "cspell.json",

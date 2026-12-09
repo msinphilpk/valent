@@ -218,6 +218,12 @@ option('plugin_telephony',
         value: true,
 )
 
+option('plugin_wayland',
+  description: 'Enable Wayland support',
+         type: 'boolean',
+        value: true,
+)
+
 option('plugin_xdp',
   description: 'Enable libportal support',
          type: 'boolean',
