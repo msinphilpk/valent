@@ -5,11 +5,40 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-07. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-09. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-09 (session 4)
+
+* Ran the manual `#853` UI check in the local Flatpak build against a real
+  phone: rapid clicking across message threads hit a crash on alphanumeric/non-phone
+  senders (`contact_medium_hash()` in `valent-conversation-page.c` passed `NULL`
+  from `e_phone_number_from_string()` into `e_phone_number_to_string()` and
+  `g_str_hash()`).
+* Fixed `contact_medium_hash()` and `contact_medium_equal()` (including the
+  `medium1` `@`-check typo and non-phone equality), cancelled pending
+  `populate_id`/`update_id` idle callbacks in `valent_conversation_page_dispose()`,
+  guarded `NULL` contacts/messages on activation, and added regression coverage in
+  `test-conversation-page` (`aa9f4883`, pushed to `main`; `lint` and `test`
+  70/70 passed in CI).
+* Re-tested in the Flatpak build: rapid clicking on message banners loads
+  conversations cleanly without crashing or mixing threads.
+* Reproduced and fixed the two remaining Chimera Linux container failures
+  (clang 23, musl, GTK 4.24.1, libadwaita 1.10.0):
+  * `media-remote` (`valent-media-remote.ui`): removed the leftover
+    `width-request=360` and `height-request=294` from `ValentMediaRemote`
+    (`AdwBreakpointBin`), which forced `AdwOverlaySplitView` to request 360 px
+    inside a 350 px X11 client area (10 px CSD border at `default-width=360`).
+  * `send-notification` (`valent-notification-upload.c`): in GTK 4.24,
+    built-in resource fallback icons (`/org/gtk/libgtk/icons/`) report
+    `gtk_icon_theme_has_icon() == TRUE` with an empty `sizes` array;
+    `_gtk_icon_theme_get_largest_size()` now falls back to `DEFAULT_ICON_SIZE`
+    instead of returning `0`.
+* Verified 69/69 passing in the Chimera Linux container and 70/70 (`lint` +
+  `test`) in local CI.
 
 ### 2026-12-07 (session 3)
 
@@ -67,16 +96,11 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0 exit criteria (CI, ASan, and TSan all 70/70 green) are met. Remaining
-manual/container follow-ups and Phase 1 start:
+Phase 0 exit criteria (CI, ASan, and TSan all 70/70 green), the `#853`
+manual UI check, and the Chimera leftovers are all done. Next up:
 
-1. **#853 UI symptom:** check in the app, with real messages, that threads
-   aren't mixed up when switching while one loads.
-2. **Chimera leftovers** (see #1074 in Phase 0): `media-remote` with
-   libadwaita 1.10, and the themed icon upload in `send-notification`
-   (`_gtk_icon_theme_get_largest_file()` needs a file-backed icon theme entry).
-3. Then **Phase 1, DE independence:** the clipboard adapter for
-   `ext-data-control-v1` / `zwlr-data-control-v1` (#624).
+1. **Phase 1, DE independence:** the clipboard adapter for
+   `ext-data-control-v1` / `zwlr-data-control-v1` (#624, #1087).
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -126,7 +150,7 @@ upstream contributions.
 
 ---
 
-## Phase 0: Stabilize (done in part)
+## Phase 0: Stabilize (done)
 
 Goal: no known crashes, no known protocol misbehavior, and a CI that runs the
 whole test suite.
@@ -169,10 +193,10 @@ Remaining:
       found: a libei 1.6 build failure, SPARQL queries selecting ungrouped
       variables (unbound on tinysparql 3.11), and SMS threads from short
       codes, alphanumeric senders or EDS without phone number support never
-      being listed. All fixed. On Chimera 67/69 tests pass; the two left are
-      `media-remote` (libadwaita 1.10 reports the split view 10 px too wide
-      at minimum window width) and `send-notification` (themed icon upload
-      fails silently in the container); both still to investigate.
+      being listed. All fixed. On Chimera 69/69 tests pass (after fixing
+      `ValentMediaRemote`'s `width-request`/`height-request` for X11 CSD +
+      libadwaita 1.10 and empty `gtk_icon_theme_get_icon_sizes()` for GTK 4.24
+      resource icons in `_gtk_icon_theme_get_largest_size()`).
 - [x] **#820** Wrong API version reported: **won't fix in the fork**
       (decided 2026-12-03). The `1` names the library, the `Valent-1` GIR
       namespace, pkg-config and headers, which stay identical to upstream
@@ -184,9 +208,10 @@ Remaining:
       contact-list models still had open; closing those cursors then crashed
       (`tracker_db_cursor_close`). ASan showed it in `test-sms-plugin` (2/30)
       and `test-contacts-component` (5/30); after the fix, 0/120. The adapters
-      now only drop their reference. The CI retry is removed. The UI symptom
-      in #853 (threads corrupted when switching while loading) still needs
-      checking against the app.
+      now only drop their reference. The CI retry is removed. The `#853` UI
+      check (rapidly switching threads while loading) was verified in the app
+      on 2026-12-09 after fixing a non-phone sender crash in
+      `valent-conversation-page.c` (`aa9f4883`).
 - [x] Audit the `FIXME`s that describe lifetime hazards (done 2026-12-03).
       None is a live hazard; each now has a comment saying why.
       `sftp` (device in destruction): the channel list outlives the plugins.
