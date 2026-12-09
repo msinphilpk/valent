@@ -265,27 +265,29 @@ Exit criteria: the QA matrix passes on all target DEs.
 ## Phase 2: Security and protocol hardening
 
 - [ ] **#712** Handle expired certificates: regenerate our own and surface the
-      peer's in the UI instead of failing silently.
+      peer's in the UI instead of failing silently. `[Claude review]`
 - [ ] Certificate pinning and TLS SNI device-ID checks
       (`lan/valent-lan-utils.c:81-96,323-338`, `valent-device.c:654`).
+      `[Claude review]`
 - [ ] Turn on fuzzing (`-Dfuzz_tests=true`) in scheduled CI, and extend the
       packet schema fuzzers to identity/handshake parsing.
 - [ ] Narrow the Flatpak permissions. Drop `--socket=session-bus` in favour of
       explicit `--talk-name`s where possible. Gate `org.freedesktop.Flatpak`
       (host spawn for Run Command) behind a documented, opt-in path, because
-      Flathub will challenge it.
+      Flathub will challenge it. `[Claude review]`
 - [ ] Rate-limit or confirm pairing requests and incoming shares (avoid
-      notification and transfer flooding from unpaired peers).
+      notification and transfer flooding from unpaired peers). `[Claude review]`
 - [ ] Update `SECURITY.md` with supported versions and response times.
 
 Exit criteria: no open `security`-labelled issues, and a third-party or
-self-review of the LAN handshake and pairing path, written down.
+self-review of the LAN handshake and pairing path, written down (`[Claude review]`).
 
 ## Phase 3: Feature completeness and UX
 
 - [ ] Handle incoming `kdeconnect.notification.action`, `.reply` and
       `.request` (`notification-plugin.c:541-561`, `:872`). They are currently
       no-ops, so the phone can't act on or reply to desktop notifications.
+      `[Claude review]`
 - [ ] **#576** Remove/forget unpaired devices.
 - [ ] **#463** Telephony values. **#1014** group SMS shows as "unknown".
       **#892** messages not sending. Make the SMS `FIXME: async` paths async.
