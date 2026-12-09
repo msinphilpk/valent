@@ -187,7 +187,7 @@ valent_conversation_page_insert_message (ValentConversationPage *self,
         {
           valent_conversation_row_set_contact (row, contact);
         }
-      else
+      else if (self->contacts != NULL)
         {
           g_autoptr (GCancellable) cancellable = NULL;
 
@@ -1158,6 +1158,9 @@ valent_conversation_page_dispose (GObject *object)
 {
   ValentConversationPage *self = VALENT_CONVERSATION_PAGE (object);
 
+  g_clear_handle_id (&self->populate_id, g_source_remove);
+  g_clear_handle_id (&self->update_id, g_source_remove);
+
   if (self->thread != NULL)
     {
       g_signal_handlers_disconnect_by_data (self->thread, self);
@@ -1178,6 +1181,7 @@ valent_conversation_page_finalize (GObject *object)
   g_clear_object (&self->messages);
   g_clear_object (&self->contacts);
   g_clear_object (&self->thread);
+  g_clear_object (&self->get_thread_attachments_stmt);
   g_clear_pointer (&self->iri, g_free);
   g_clear_pointer (&self->participants, g_hash_table_unref);
   g_clear_pointer (&self->outbox, g_hash_table_unref);
@@ -1307,19 +1311,31 @@ contact_medium_hash (gconstpointer medium)
     return g_str_hash (medium);
 
   number = e_phone_number_from_string (medium, NULL, NULL);
-  number_str = e_phone_number_to_string (number, E_PHONE_NUMBER_FORMAT_E164);
+  if (number != NULL)
+    number_str = e_phone_number_to_string (number, E_PHONE_NUMBER_FORMAT_E164);
 
-  return g_str_hash (number_str);
+  return g_str_hash (number_str != NULL ? number_str : medium);
 }
 
 static gboolean
 contact_medium_equal (gconstpointer medium1,
                       gconstpointer medium2)
 {
-  if G_UNLIKELY (g_strrstr (medium1, "@") || g_strrstr (medium1, "@"))
-    return g_str_equal (medium1, medium2);
+  g_autoptr (EPhoneNumber) number1 = NULL;
+  g_autoptr (EPhoneNumber) number2 = NULL;
 
-  return e_phone_number_compare_strings (medium1, medium2, NULL) != E_PHONE_NUMBER_MATCH_NONE;
+  if (g_str_equal (medium1, medium2))
+    return TRUE;
+
+  if G_UNLIKELY (g_strrstr (medium1, "@") || g_strrstr (medium2, "@"))
+    return FALSE;
+
+  number1 = e_phone_number_from_string (medium1, NULL, NULL);
+  number2 = e_phone_number_from_string (medium2, NULL, NULL);
+  if (number1 == NULL || number2 == NULL)
+    return FALSE;
+
+  return e_phone_number_compare (number1, number2) != E_PHONE_NUMBER_MATCH_NONE;
 }
 
 static void

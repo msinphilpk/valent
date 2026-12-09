@@ -49,6 +49,25 @@ test_conversation_page (void)
   g_assert_true (messages == messages_out);
   g_assert_cmpstr (iri_out, ==, valent_conversation_page_get_iri (VALENT_CONVERSATION_PAGE (conversation)));
 
+  VALENT_TEST_CHECK ("Non-phone, email, and phone participants can be added");
+  {
+    g_autoptr (EContact) contact = e_contact_new ();
+
+    e_contact_set (contact, E_CONTACT_FULL_NAME, "Test Participant");
+    valent_conversation_page_add_participant (VALENT_CONVERSATION_PAGE (conversation),
+                                              contact,
+                                              "VM-ALERTS");
+    valent_conversation_page_add_participant (VALENT_CONVERSATION_PAGE (conversation),
+                                              contact,
+                                              "VM-ALERTS");
+    valent_conversation_page_add_participant (VALENT_CONVERSATION_PAGE (conversation),
+                                              contact,
+                                              "sender@example.com");
+    valent_conversation_page_add_participant (VALENT_CONVERSATION_PAGE (conversation),
+                                              contact,
+                                              "+1234567890");
+  }
+
   gtk_window_destroy (GTK_WINDOW (window));
   valent_test_await_nullptr (&window);
 }

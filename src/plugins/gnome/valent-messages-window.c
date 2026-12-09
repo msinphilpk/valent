@@ -596,13 +596,16 @@ on_conversation_activated (GtkListBox           *box,
   // TODO: use IRI
   contact = valent_message_row_get_contact (VALENT_MESSAGE_ROW (row));
   message = valent_message_row_get_message (VALENT_MESSAGE_ROW (row));
+  if (message == NULL)
+    return;
+
   thread_id = valent_message_get_thread_id (message);
   adapter_urn = valent_object_get_iri (VALENT_OBJECT (self->messages_adapter));
   thread_urn = g_strdup_printf ("%s:%"PRId64, adapter_urn, thread_id);
 
   page = valent_messages_window_ensure_conversation (self, thread_urn);
   sender = valent_message_get_sender (message);
-  if (sender != NULL && *sender != '\0')
+  if (contact != NULL && sender != NULL && *sender != '\0')
     {
       valent_conversation_page_add_participant (VALENT_CONVERSATION_PAGE (page),
                                                 contact,
