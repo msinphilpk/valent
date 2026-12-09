@@ -111,14 +111,23 @@ _gtk_icon_theme_get_largest_size (GtkIconTheme *theme,
     return ret;
 
   sizes = gtk_icon_theme_get_icon_sizes (theme, name);
-  for (unsigned int i = 0; sizes[i] != 0; i++)
+  if (sizes != NULL)
     {
-      if (sizes[i] == -1)
-        return -1;
+      for (unsigned int i = 0; sizes[i] != 0; i++)
+        {
+          if (sizes[i] == -1)
+            return -1;
 
-      if (sizes[i] > ret)
-        ret = sizes[i];
+          if (sizes[i] > ret)
+            ret = sizes[i];
+        }
     }
+
+  /* Unthemed resource icons (such as GTK 4.24's /org/gtk/libgtk/icons/)
+   * report an empty sizes list even when gtk_icon_theme_has_icon() is TRUE.
+   */
+  if (ret == 0)
+    return DEFAULT_ICON_SIZE;
 
   return ret;
 }
