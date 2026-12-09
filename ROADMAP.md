@@ -39,6 +39,11 @@ commits since 2026-03-15).
     instead of returning `0`.
 * Verified 69/69 passing in the Chimera Linux container and 70/70 (`lint` +
   `test`) in local CI.
+* Implemented the `wayland` plugin (`ValentWaylandClipboard`, priority 50) for
+  background clipboard sync via `ext-data-control-v1` with a
+  `zwlr-data-control-v1` fallback (#624, #1087), plus an in-process
+  `libwayland-server` unit test (`test-wayland-clipboard`). Verified 71/71
+  across local CI (`lint`, `build`, `test`, `asan`, `tsan`, and `clang` `test`).
 
 ### 2026-12-07 (session 3)
 
@@ -96,11 +101,15 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0 exit criteria (CI, ASan, and TSan all 70/70 green), the `#853`
-manual UI check, and the Chimera leftovers are all done. Next up:
+Phase 0 and the `#624` / `#1087` Wayland clipboard adapter are done (automated
+tests 71/71 green across CI, ASan, TSan, and Clang). Next up in **Phase 1, DE
+independence**:
 
-1. **Phase 1, DE independence:** the clipboard adapter for
-   `ext-data-control-v1` / `zwlr-data-control-v1` (#624, #1087).
+1. **Remote input on wlroots:** `zwp_virtual_keyboard_v1` /
+   `zwlr_virtual_pointer_v1` fallback in the `wayland` plugin (plus live-compositor
+   clipboard verification on KDE Plasma / Sway / Hyprland / Niri).
+2. **Tray / status icon (#431):** StatusNotifierItem with device status and
+   quick actions.
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -111,10 +120,10 @@ scheme for the first fork release (see Phase 4).
 | Area | State |
 | --- | --- |
 | Build | Builds cleanly with `-Werror` (511/511 targets) in the upstream CI image. |
-| Tests | 70 suites. 49 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
+| Tests | 71 suites. 50 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
 | Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
 | Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
-| DE independence | Incomplete. Clipboard sync works in the background only on GNOME (Mutter); input needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
+| DE independence | In progress. Background clipboard sync works on GNOME (Mutter) and `ext-data-control-v1` / `zwlr-data-control-v1` compositors (verified against mock `libwayland-server`; real compositor QA pending); input still needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
 | Sandbox | The Flatpak has `--socket=session-bus` and `--talk-name=org.freedesktop.Flatpak` (host command execution), so the sandbox protects very little. |
 | Identity | Renamed to `valent-ms` / `io.github.msinphilpk.ValentMS` (see below). |
 
@@ -231,10 +240,12 @@ ASan/TSan runs (the manifests already exist) clean.
 Goal: feature parity on GNOME, KDE Plasma, Sway, Hyprland, Niri, XFCE and
 Cinnamon, with no GNOME Shell extension required.
 
-- [ ] **Clipboard (#624, #1087)**: add a background clipboard adapter for
-      `ext-data-control-v1` (with a `zwlr-data-control-v1` fallback) for
-      wlroots, Niri and KDE. GDK's clipboard requires focus on Wayland, and the
-      Mutter adapter is GNOME-only.
+- [x] **Clipboard (#624, #1087)**: added `ValentWaylandClipboard` in the
+      `wayland` plugin (`X-ClipboardAdapterPriority=50`) using
+      `ext-data-control-v1` with a `zwlr-data-control-v1` fallback for
+      wlroots, Niri and KDE (verified with `test-wayland-clipboard`; live
+      compositor QA remains in the matrix below). GDK's clipboard requires focus
+      on Wayland, and the Mutter adapter is GNOME-only.
 - [ ] **Remote input on wlroots**: the RemoteDesktop portal is missing there,
       so add a `zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1` adapter as
       a fallback to `xdp` + libei.
