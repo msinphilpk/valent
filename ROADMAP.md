@@ -5,11 +5,24 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-09. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-10. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-10 (session 5)
+
+* Committed and pushed `ValentWaylandInput` and its `ROADMAP.md` entry
+  (`e66c94bc`, `5c123b64`).
+* Implemented the built-in `statusnotifier` plugin (`ValentStatusNotifierItem`,
+  #431) exposing `org.kde.StatusNotifierItem` (`/StatusNotifierItem`) and
+  `com.canonical.dbusmenu` (`/MenuBar`), registering with
+  `org.kde.StatusNotifierWatcher` (with automatic re-registration on watcher
+  restart), reporting connected/pairing status and battery tooltips, mirroring
+  per-device `GMenuModel` actions and submenus plus app quick actions, and
+  adding unit coverage (`test-statusnotifier`). Verified 73/73 across local CI
+  (`lint`, `build`, `test`, `asan`, `tsan`, and `clang` `test`).
 
 ### 2026-12-09 (session 4)
 
@@ -107,15 +120,16 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0, the `#624` / `#1087` Wayland clipboard adapter, and the wlroots remote
-input adapter are done (automated tests 72/72 green across CI, ASan, TSan, and
-Clang). Next up in **Phase 1, DE independence**:
+Phase 0, the `#624` / `#1087` Wayland clipboard adapter, the wlroots remote input
+adapter, and the `#431` StatusNotifierItem tray icon plugin are done (automated
+tests 73/73 green across CI, ASan, TSan, and Clang). Next up in **Phase 1, DE
+independence**:
 
-1. **Tray / status icon (#431):** StatusNotifierItem with device status and
-   quick actions (plus live-compositor Wayland clipboard & input verification on
-   KDE Plasma / Sway / Hyprland / Niri).
-2. **Notifications (#983):** verify the `fdo` monitor (`BecomeMonitor`) with
+1. **Notifications (#983):** verify the `fdo` monitor (`BecomeMonitor`) with
    XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
+2. **MPRIS album art in Flatpak (#652)** and **autostart without GNOME**, plus
+   live-compositor QA (Wayland clipboard, Wayland remote input, and tray icon on
+   KDE Plasma / Sway / Hyprland / Niri / XFCE).
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -126,10 +140,10 @@ scheme for the first fork release (see Phase 4).
 | Area | State |
 | --- | --- |
 | Build | Builds cleanly with `-Werror` (511/511 targets) in the upstream CI image. |
-| Tests | 72 suites. 51 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
+| Tests | 73 suites. 52 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
 | Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
 | Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
-| DE independence | In progress. Background clipboard sync works on GNOME (Mutter) and `ext-data-control-v1` / `zwlr-data-control-v1` compositors (verified against mock `libwayland-server`; real compositor QA pending); input still needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
+| DE independence | In progress. Background clipboard sync (`ext-data-control-v1` / `zwlr-data-control-v1`), wlroots remote input (`zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1`), and the StatusNotifierItem tray icon (`statusnotifier` plugin) are implemented and verified with mock tests; live DE/compositor QA remains. |
 | Sandbox | The Flatpak has `--socket=session-bus` and `--talk-name=org.freedesktop.Flatpak` (host command execution), so the sandbox protects very little. |
 | Identity | Renamed to `valent-ms` / `io.github.msinphilpk.ValentMS` (see below). |
 
@@ -256,8 +270,11 @@ Cinnamon, with no GNOME Shell extension required.
       `zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1` adapter as a
       fallback to `xdp` + libei (verified with `test-wayland-input`; live
       compositor QA remains in the matrix below).
-- [ ] **Tray / status icon (#431)**: StatusNotifierItem with device status and
-      quick actions, since most non-GNOME desktops expect one.
+- [x] **Tray / status icon (#431)**: added the built-in `statusnotifier`
+      plugin (`ValentStatusNotifierItem`) exposing `org.kde.StatusNotifierItem`
+      and `com.canonical.dbusmenu` with device/battery status, pairing state,
+      per-device action submenus, and app quick actions (verified with
+      `test-statusnotifier`; live panel QA remains in the matrix below).
 - [ ] **Notifications (#983)**: verify the `fdo` monitor (`BecomeMonitor`) with
       XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
 - [ ] **MPRIS album art in Flatpak (#652)**.
