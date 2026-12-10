@@ -44,6 +44,12 @@ commits since 2026-03-15).
   `zwlr-data-control-v1` fallback (#624, #1087), plus an in-process
   `libwayland-server` unit test (`test-wayland-clipboard`). Verified 71/71
   across local CI (`lint`, `build`, `test`, `asan`, `tsan`, and `clang` `test`).
+* Implemented `ValentWaylandInput` (priority 50) in the `wayland` plugin for
+  wlroots remote input via `zwp_virtual_keyboard_v1` and
+  `zwlr_virtual_pointer_v1` with compositor `keymap` mirroring (`xkbcommon`) and
+  a shared `GSource` helper (`valent-wayland-utils.c`), plus an in-process
+  `libwayland-server` unit test (`test-wayland-input`). Verified 72/72 across
+  local CI (`lint`, `build`, `test`, `asan`, `tsan`, and `clang` `test`).
 
 ### 2026-12-07 (session 3)
 
@@ -101,15 +107,15 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0 and the `#624` / `#1087` Wayland clipboard adapter are done (automated
-tests 71/71 green across CI, ASan, TSan, and Clang). Next up in **Phase 1, DE
-independence**:
+Phase 0, the `#624` / `#1087` Wayland clipboard adapter, and the wlroots remote
+input adapter are done (automated tests 72/72 green across CI, ASan, TSan, and
+Clang). Next up in **Phase 1, DE independence**:
 
-1. **Remote input on wlroots:** `zwp_virtual_keyboard_v1` /
-   `zwlr_virtual_pointer_v1` fallback in the `wayland` plugin (plus live-compositor
-   clipboard verification on KDE Plasma / Sway / Hyprland / Niri).
-2. **Tray / status icon (#431):** StatusNotifierItem with device status and
-   quick actions.
+1. **Tray / status icon (#431):** StatusNotifierItem with device status and
+   quick actions (plus live-compositor Wayland clipboard & input verification on
+   KDE Plasma / Sway / Hyprland / Niri).
+2. **Notifications (#983):** verify the `fdo` monitor (`BecomeMonitor`) with
+   XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -120,7 +126,7 @@ scheme for the first fork release (see Phase 4).
 | Area | State |
 | --- | --- |
 | Build | Builds cleanly with `-Werror` (511/511 targets) in the upstream CI image. |
-| Tests | 71 suites. 50 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
+| Tests | 72 suites. 51 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
 | Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
 | Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
 | DE independence | In progress. Background clipboard sync works on GNOME (Mutter) and `ext-data-control-v1` / `zwlr-data-control-v1` compositors (verified against mock `libwayland-server`; real compositor QA pending); input still needs the RemoteDesktop portal (missing on wlroots); there is no tray icon. |
@@ -246,9 +252,10 @@ Cinnamon, with no GNOME Shell extension required.
       wlroots, Niri and KDE (verified with `test-wayland-clipboard`; live
       compositor QA remains in the matrix below). GDK's clipboard requires focus
       on Wayland, and the Mutter adapter is GNOME-only.
-- [ ] **Remote input on wlroots**: the RemoteDesktop portal is missing there,
-      so add a `zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1` adapter as
-      a fallback to `xdp` + libei.
+- [x] **Remote input on wlroots**: `ValentWaylandInput` (priority 50) adds a
+      `zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1` adapter as a
+      fallback to `xdp` + libei (verified with `test-wayland-input`; live
+      compositor QA remains in the matrix below).
 - [ ] **Tray / status icon (#431)**: StatusNotifierItem with device status and
       quick actions, since most non-GNOME desktops expect one.
 - [ ] **Notifications (#983)**: verify the `fdo` monitor (`BecomeMonitor`) with
