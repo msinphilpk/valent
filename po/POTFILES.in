@@ -74,6 +74,8 @@ src/plugins/sftp/valent-sftp-plugin.c
 src/plugins/share/share.plugin.desktop.in
 src/plugins/share/valent-share-plugin.c
 src/plugins/sms/sms.plugin.desktop.in
+src/plugins/statusnotifier/statusnotifier.plugin.desktop.in
+src/plugins/statusnotifier/valent-statusnotifier-item.c
 src/plugins/systemvolume/systemvolume.plugin.desktop.in
 src/plugins/telephony/telephony.plugin.desktop.in
 src/plugins/telephony/valent-telephony-plugin.c

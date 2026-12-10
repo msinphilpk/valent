@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-FileCopyrightText: MOHAMMED SINPHIL P K <sinphilpk@gmail.com> -->
+
+<gresources>
+  <gresource prefix="/plugins/statusnotifier">
+    <file>statusnotifier.plugin</file>
+  </gresource>
+</gresources>

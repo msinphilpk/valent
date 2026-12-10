@@ -26,6 +26,7 @@ plugin_tests = [
   'sftp',
   'share',
   'sms',
+  'statusnotifier',
   'systemvolume',
   'telephony',
   'wayland',

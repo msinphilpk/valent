@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: MOHAMMED SINPHIL P K <sinphilpk@gmail.com>
+
+[Plugin]
+Module=statusnotifier
+Name=Status Notifier
+Description=System tray icon for desktop panels
+Icon=io.github.msinphilpk.ValentMS-symbolic
+Builtin=true
+Embedded=valent_statusnotifier_plugin_register_types
+Authors=MOHAMMED SINPHIL P K;
+Copyright=Copyright © MOHAMMED SINPHIL P K
+Version=@PLUGINS_VERSION@
+Website=https://github.com/msinphilpk/valent
+Help=https://github.com/msinphilpk/valent/issues

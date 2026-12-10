@@ -206,6 +206,12 @@ option('plugin_sms',
         value: true,
 )
 
+option('plugin_statusnotifier',
+  description: 'Enable StatusNotifierItem tray plugin',
+         type: 'boolean',
+        value: true,
+)
+
 option('plugin_systemvolume',
   description: 'Enable SystemVolume plugin',
          type: 'boolean',

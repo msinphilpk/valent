@@ -38,6 +38,8 @@ unpairing
 # variant formats
 ssav
 iiibiiay
+iiay
+isvu
 
 # CSS classes
 lowres
@@ -92,6 +94,11 @@ xesam
 
 # src/plugins/runcommand
 runcommand
+
+# src/plugins/statusnotifier
+dbusmenu
+pixmap
+statusnotifier
 
 # src/plugins/systemvolume
 systemvolume
