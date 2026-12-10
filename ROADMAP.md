@@ -23,6 +23,8 @@ commits since 2026-03-15).
   per-device `GMenuModel` actions and submenus plus app quick actions, and
   adding unit coverage (`test-statusnotifier`). Verified 73/73 across local CI
   (`lint`, `build`, `test`, `asan`, `tsan`, and `clang` `test`).
+* Recorded the Phase 1 manual QA checklist and Flatpak/D-Bus verification
+  commands in [doc/manual-qa.md](doc/manual-qa.md).
 
 ### 2026-12-09 (session 4)
 
@@ -282,7 +284,7 @@ Cinnamon, with no GNOME Shell extension required.
       portal background permission on each DE.
 - [ ] A per-DE manual QA matrix (pairing, clipboard both ways, notifications
       both ways, share, input, media, SFTP mount, run command), run before each
-      beta.
+      beta — tracked in [doc/manual-qa.md](doc/manual-qa.md).
 
 Exit criteria: the QA matrix passes on all target DEs.
 
