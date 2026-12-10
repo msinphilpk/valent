@@ -14,7 +14,9 @@ plugin_wayland_deps = [
 # Wayland Protocols
 wayland_protocols = [
   'ext-data-control-v1',
+  'virtual-keyboard-unstable-v1',
   'wlr-data-control-unstable-v1',
+  'wlr-virtual-pointer-unstable-v1',
 ]
 
 plugin_wayland_protocol_sources = []
@@ -40,7 +42,13 @@ endforeach
 plugin_wayland_sources = files([
   'wayland-plugin.c',
   'valent-wayland-clipboard.c',
+  'valent-wayland-utils.c',
 ]) + plugin_wayland_protocol_sources
+
+if xkbcommon_dep.found()
+  plugin_wayland_deps += xkbcommon_dep
+  plugin_wayland_sources += files(['valent-wayland-input.c'])
+endif
 
 plugin_wayland_include_directories = [include_directories('.')]
 

@@ -21,6 +21,7 @@
 #include "wlr-data-control-unstable-v1-client-protocol.h"
 
 #include "valent-wayland-clipboard.h"
+#include "valent-wayland-utils.h"
 
 #define CLIPBOARD_MAXSIZE (16 * 1024)
 #define READ_CHUNK_SIZE   4096
@@ -44,15 +45,6 @@ typedef struct
   GInputStream *stream;
   GByteArray   *buffer;
 } ReadData;
-
-typedef struct
-{
-  GSource                 parent;
-  ValentWaylandClipboard *clipboard;
-  struct wl_display      *display;
-  gpointer                fd_tag;
-  gboolean                read_prepared;
-} ValentWaylandSource;
 
 struct _ValentWaylandClipboard
 {
@@ -231,126 +223,16 @@ read_data_free (gpointer data)
   g_free (read_data);
 }
 
-/*
- * Wayland GSource
- */
-static gboolean
-wayland_source_prepare (GSource *base,
-                        int     *timeout)
-{
-  ValentWaylandSource *source = (ValentWaylandSource *)base;
-  GIOCondition events = G_IO_IN | G_IO_ERR | G_IO_HUP;
-
-  *timeout = -1;
-
-  if (source->display == NULL)
-    return FALSE;
-
-  if (wl_display_prepare_read (source->display) == 0)
-    {
-      int ret;
-
-      source->read_prepared = TRUE;
-      while ((ret = wl_display_flush (source->display)) == -1 && errno == EAGAIN)
-        {
-          g_source_modify_unix_fd (base, source->fd_tag, events | G_IO_OUT);
-          return FALSE;
-        }
-
-      g_source_modify_unix_fd (base, source->fd_tag, events);
-      return FALSE;
-    }
-
-  source->read_prepared = FALSE;
-  return TRUE;
-}
-
-static gboolean
-wayland_source_check (GSource *base)
-{
-  ValentWaylandSource *source = (ValentWaylandSource *)base;
-  GIOCondition revents = 0;
-  gboolean read_error = FALSE;
-
-  if (source->display == NULL)
-    return FALSE;
-
-  revents = g_source_query_unix_fd (base, source->fd_tag);
-
-  if (source->read_prepared)
-    {
-      source->read_prepared = FALSE;
-
-      if ((revents & G_IO_IN) != 0)
-        {
-          if (wl_display_read_events (source->display) < 0)
-            read_error = TRUE;
-        }
-      else
-        {
-          wl_display_cancel_read (source->display);
-        }
-    }
-
-  return read_error || (revents & (G_IO_IN | G_IO_OUT | G_IO_ERR | G_IO_HUP)) != 0;
-}
-
-static gboolean
-wayland_source_dispatch (GSource     *base,
-                         GSourceFunc  callback,
-                         gpointer     user_data)
-{
-  ValentWaylandSource *source = (ValentWaylandSource *)base;
-  ValentWaylandClipboard *self = source->clipboard;
-  GIOCondition revents = 0;
-
-  if (source->display == NULL)
-    return G_SOURCE_REMOVE;
-
-  revents = g_source_query_unix_fd (base, source->fd_tag);
-
-  if ((revents & G_IO_OUT) != 0)
-    wl_display_flush (source->display);
-
-  if (wl_display_dispatch_pending (source->display) < 0 ||
-      wl_display_get_error (source->display) != 0 ||
-      (revents & (G_IO_ERR | G_IO_HUP)) != 0)
-    {
-      if (self != NULL)
-        {
-          valent_wayland_clipboard_teardown (self);
-          valent_extension_plugin_state_changed (VALENT_EXTENSION (self),
-                                                 VALENT_PLUGIN_STATE_INACTIVE,
-                                                 NULL);
-        }
-
-      return G_SOURCE_REMOVE;
-    }
-
-  return G_SOURCE_CONTINUE;
-}
-
 static void
-wayland_source_finalize (GSource *base)
+on_wayland_disconnect (gpointer user_data)
 {
-  ValentWaylandSource *source = (ValentWaylandSource *)base;
+  ValentWaylandClipboard *self = VALENT_WAYLAND_CLIPBOARD (user_data);
 
-  if (source->read_prepared && source->display != NULL)
-    {
-      wl_display_cancel_read (source->display);
-      source->read_prepared = FALSE;
-    }
-
-  source->display = NULL;
-  source->clipboard = NULL;
+  valent_wayland_clipboard_teardown (self);
+  valent_extension_plugin_state_changed (VALENT_EXTENSION (self),
+                                         VALENT_PLUGIN_STATE_INACTIVE,
+                                         NULL);
 }
-
-static GSourceFuncs wayland_source_funcs = {
-  .prepare = wayland_source_prepare,
-  .check = wayland_source_check,
-  .dispatch = wayland_source_dispatch,
-  .finalize = wayland_source_finalize,
-};
 
 /*
  * Wayland Offer / Source / Device Handlers
@@ -1033,9 +915,7 @@ valent_wayland_clipboard_teardown (ValentWaylandClipboard *self)
 {
   if (self->source != NULL)
     {
-      ValentWaylandSource *wl_source = (ValentWaylandSource *)self->source;
-
-      wl_source->clipboard = NULL;
+      valent_wayland_source_clear_owner (self->source);
       g_source_destroy (self->source);
       g_clear_pointer (&self->source, g_source_unref);
     }
@@ -1099,7 +979,6 @@ static void
 valent_wayland_clipboard_constructed (GObject *object)
 {
   ValentWaylandClipboard *self = VALENT_WAYLAND_CLIPBOARD (object);
-  ValentWaylandSource *wl_source = NULL;
 
   G_OBJECT_CLASS (valent_wayland_clipboard_parent_class)->constructed (object);
 
@@ -1176,13 +1055,9 @@ valent_wayland_clipboard_constructed (GObject *object)
       return;
     }
 
-  self->source = g_source_new (&wayland_source_funcs, sizeof (ValentWaylandSource));
-  wl_source = (ValentWaylandSource *)self->source;
-  wl_source->clipboard = self;
-  wl_source->display = self->display;
-  wl_source->fd_tag = g_source_add_unix_fd (self->source,
-                                            wl_display_get_fd (self->display),
-                                            G_IO_IN | G_IO_ERR | G_IO_HUP);
+  self->source = valent_wayland_source_new (self->display,
+                                            on_wayland_disconnect,
+                                            self);
   g_source_attach (self->source, g_main_context_get_thread_default ());
 
   valent_extension_plugin_state_changed (VALENT_EXTENSION (self),

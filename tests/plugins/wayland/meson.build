@@ -7,7 +7,9 @@ endif
 
 wayland_server_protocols = [
   'ext-data-control-v1',
+  'virtual-keyboard-unstable-v1',
   'wlr-data-control-unstable-v1',
+  'wlr-virtual-pointer-unstable-v1',
 ]
 
 wayland_test_protocol_headers = []
@@ -33,6 +35,12 @@ plugin_wayland_test_deps = [
 plugin_wayland_tests = {
   'test-wayland-clipboard': disabler(),
 }
+
+if xkbcommon_dep.found()
+  plugin_wayland_tests += {
+    'test-wayland-input': disabler(),
+  }
+endif
 
 foreach test, test_wrapper : plugin_wayland_tests
   plugin_wayland_tests_env = [

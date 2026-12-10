@@ -14,3 +14,4 @@ Version=@PLUGINS_VERSION@
 Website=https://github.com/msinphilpk/valent
 Help=https://github.com/msinphilpk/valent/issues
 X-ClipboardAdapterPriority=50
+X-InputAdapterPriority=50
