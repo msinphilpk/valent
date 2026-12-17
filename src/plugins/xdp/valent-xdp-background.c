@@ -30,38 +30,72 @@ G_DEFINE_FINAL_TYPE (ValentXdpBackground, valent_xdp_background, VALENT_TYPE_APP
 
 
 static void
-xdp_portal_request_background_cb (GObject      *object,
-                                  GAsyncResult *result,
-                                  gpointer      user_data)
+xdp_portal_set_background_status_cb (GObject      *object,
+                                     GAsyncResult *result,
+                                     gpointer      user_data)
 {
   XdpPortal *portal = XDP_PORTAL (object);
   g_autoptr (GError) error = NULL;
 
   g_assert (XDP_IS_PORTAL (portal));
 
+  if (!xdp_portal_set_background_status_finish (portal, result, &error) &&
+      !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    g_debug ("ValentXdpPlugin: %s", error->message);
+}
+
+static void
+valent_xdp_background_set_status (ValentXdpBackground *self,
+                                  GCancellable        *cancellable)
+{
+  g_assert (VALENT_IS_XDP_BACKGROUND (self));
+
+  xdp_portal_set_background_status (valent_xdp_get_default (),
+                                    _("Syncing Devices"),
+                                    cancellable,
+                                    xdp_portal_set_background_status_cb,
+                                    NULL);
+}
+
+static void
+xdp_portal_request_background_cb (GObject      *object,
+                                  GAsyncResult *result,
+                                  gpointer      user_data)
+{
+  XdpPortal *portal = XDP_PORTAL (object);
+  g_autoptr (ValentXdpBackground) self = VALENT_XDP_BACKGROUND (user_data);
+  g_autoptr (GError) error = NULL;
+
+  g_assert (XDP_IS_PORTAL (portal));
+  g_assert (VALENT_IS_XDP_BACKGROUND (self));
+
   if (!xdp_portal_request_background_finish (portal, result, &error))
     {
-      if (error != NULL)
-        g_warning ("ValentXdpPlugin: %s", error->message);
-      else
+      if (error == NULL)
         g_debug ("ValentXdpPlugin: permission denied");
+      else if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) ||
+               g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
+               g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
+               g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED))
+        g_debug ("ValentXdpPlugin: %s", error->message);
+      else
+        g_warning ("ValentXdpPlugin: %s", error->message);
     }
-  else
+  else if (!valent_object_in_destruction (VALENT_OBJECT (self)))
     {
-      xdp_portal_set_background_status (portal,
-                                        _("Syncing Devices"),
-                                        g_task_get_cancellable (G_TASK (result)),
-                                        NULL,
-                                        NULL);
+      g_autoptr (GCancellable) destroy = NULL;
+
+      destroy = valent_object_ref_cancellable (VALENT_OBJECT (self));
+      valent_xdp_background_set_status (self, destroy);
     }
 }
 
 static void
-valent_xdp_background_request (ValentXdpBackground *self)
+valent_xdp_background_request (ValentXdpBackground *self,
+                               GCancellable        *cancellable)
 {
   g_autoptr (GPtrArray) command_line = NULL;
   g_autoptr (XdpParent) parent = NULL;
-  g_autoptr (GCancellable) destroy = NULL;
   XdpBackgroundFlags flags = XDP_BACKGROUND_FLAG_NONE;
 
   g_assert (VALENT_IS_XDP_BACKGROUND (self));
@@ -76,15 +110,14 @@ valent_xdp_background_request (ValentXdpBackground *self)
     }
 
   parent = valent_xdp_get_parent ();
-  destroy = valent_object_ref_cancellable (VALENT_OBJECT (self));
   xdp_portal_request_background (valent_xdp_get_default (),
                                  parent,
                                  _("Valent wants to run as a service"),
                                  command_line,
                                  flags,
-                                 destroy,
+                                 cancellable,
                                  xdp_portal_request_background_cb,
-                                 NULL);
+                                 g_object_ref (self));
 }
 
 #if defined(HAVE_GTK4) && defined(HAVE_LIBPORTAL_GTK4)
@@ -95,6 +128,8 @@ on_window_is_active (GtkWindow           *window,
 {
   GListModel *windows = NULL;
   unsigned int n_windows = 0;
+
+  g_autoptr (GCancellable) destroy = NULL;
 
   if (!gtk_window_is_active (window))
     return;
@@ -110,7 +145,8 @@ on_window_is_active (GtkWindow           *window,
     }
 
   g_clear_signal_handler (&self->active_id, windows);
-  valent_xdp_background_request (self);
+  destroy = valent_object_ref_cancellable (VALENT_OBJECT (self));
+  valent_xdp_background_request (self, destroy);
 }
 
 static void
@@ -150,11 +186,16 @@ on_autostart_changed (GSettings           *settings,
   if (self->active_id > 0)
     return;
 
-  /* If there is no window or Valent is not the focused application, defer the
-   * request until that changes. */
+  /* If there is no window or Valent is not the focused application, publish
+   * the background status now and defer the interactive portal request until
+   * a window becomes active. */
   if (!valent_xdp_has_parent ())
     {
       GListModel *windows = gtk_window_get_toplevels ();
+      g_autoptr (GCancellable) destroy = NULL;
+
+      destroy = valent_object_ref_cancellable (VALENT_OBJECT (self));
+      valent_xdp_background_set_status (self, destroy);
 
       self->active_id = g_signal_connect_object (windows,
                                                  "items-changed",
@@ -165,7 +206,12 @@ on_autostart_changed (GSettings           *settings,
       return;
     }
 
-  valent_xdp_background_request (self);
+  {
+    g_autoptr (GCancellable) destroy = NULL;
+
+    destroy = valent_object_ref_cancellable (VALENT_OBJECT (self));
+    valent_xdp_background_request (self, destroy);
+  }
 }
 #endif /* HAVE_GTK4 && HAVE_LIBPORTAL_GTK4 */
 
@@ -188,7 +234,7 @@ valent_xdp_background_destroy (ValentObject *object)
   if (valent_xdp_has_parent ())
     {
       self->autostart = FALSE;
-      valent_xdp_background_request (self);
+      valent_xdp_background_request (self, NULL);
     }
 
   VALENT_OBJECT_CLASS (valent_xdp_background_parent_class)->destroy (object);

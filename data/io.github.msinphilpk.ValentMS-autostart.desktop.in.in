@@ -7,6 +7,6 @@ Icon=@application_id@
 Terminal=false
 Type=Application
 Categories=GNOME;GTK;Network;
-StartupNotify=true
+StartupNotify=false
 NoDisplay=true
 
