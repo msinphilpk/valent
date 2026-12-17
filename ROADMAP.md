@@ -5,11 +5,40 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-10. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-16. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-16 (session 6)
+
+* Audited and verified `ValentFdoNotifications` (`BecomeMonitor`, `#983`)
+  in containers against `xfce4-notifyd` (pre-started and D-Bus-activated on
+  raw `Notify`), `dunst`, `mako` (headless `sway`), and `swaync` (headless
+  `sway`), plus `GNotification` (`GNOTIFICATION_BACKEND=freedesktop`) and
+  `replaces_id` scenarios.
+* Fixed the gaps found in `src/plugins/fdo/valent-fdo-notifications.c`:
+  * Ignored notifications whose `desktop-entry` hint matches Valent's own
+    application ID (`_is_own_notification()`) to stop the desktop-to-phone echo
+    loop outside GNOME.
+  * Attached the monitor filter immediately when `BecomeMonitor` succeeds (and
+    kept it attached across `org.freedesktop.Notifications` vanish/appear) and
+    allowed `METHOD_RETURN` replies through when `name_owner` is unset so
+    D-Bus-activated daemons (`xfce4-notifyd`) do not drop initial `Notify`
+    calls.
+  * Keyed pending `Notify` calls by `(sender, serial)` instead of `serial`
+    alone (fixing concurrent caller collisions and multi-service daemon reply
+    collisions such as `plasmashell`), pruned stale pending entries, and
+    validated D-Bus message body types and `image-data` dimensions.
+  * Removed superseded notifications from `ValentNotificationsAdapter` on
+    `replaces_id` updates instead of leaving duplicates in the list model, and
+    resolved empty `app_name` via `desktop-entry` (`GDesktopAppInfo`) and
+    skipped empty `image-path` hints before falling back to `app_icon`.
+* Added regression coverage in `tests/plugins/fdo/test-fdo-notifications.c`
+  for `replaces_id` replacement, own-notification filtering, empty
+  `app_name`/`image-path` handling, and concurrent callers. Live KDE Plasma
+  and full desktop-session QA remains in [doc/manual-qa.md](doc/manual-qa.md).
 
 ### 2026-12-10 (session 5)
 
@@ -127,8 +156,9 @@ adapter, and the `#431` StatusNotifierItem tray icon plugin are done (automated
 tests 73/73 green across CI, ASan, TSan, and Clang). Next up in **Phase 1, DE
 independence**:
 
-1. **Notifications (#983):** verify the `fdo` monitor (`BecomeMonitor`) with
-   XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
+1. **Notifications (#983):** container verification against `xfce4-notifyd`,
+   `dunst`, `mako`, and `swaync` and `ValentFdoNotifications` fixes are done;
+   live KDE Plasma verification remains in [doc/manual-qa.md](doc/manual-qa.md).
 2. **MPRIS album art in Flatpak (#652)** and **autostart without GNOME**, plus
    live-compositor QA (Wayland clipboard, Wayland remote input, and tray icon on
    KDE Plasma / Sway / Hyprland / Niri / XFCE).
@@ -277,8 +307,12 @@ Cinnamon, with no GNOME Shell extension required.
       and `com.canonical.dbusmenu` with device/battery status, pairing state,
       per-device action submenus, and app quick actions (verified with
       `test-statusnotifier`; live panel QA remains in the matrix below).
-- [ ] **Notifications (#983)**: verify the `fdo` monitor (`BecomeMonitor`) with
-      XFCE (xfce4-notifyd), mako, dunst, swaync and Plasma, and fix the gaps.
+- [ ] **Notifications (#983)**: hardened `ValentFdoNotifications` (`BecomeMonitor`)
+      for D-Bus activation (`xfce4-notifyd`), own-notification echo filtering,
+      `(sender, serial)` reply matching, `replaces_id` cleanup, and hint/icon
+      fallbacks; verified in headless containers against `xfce4-notifyd`,
+      `dunst`, `mako`, and `swaync` (live KDE Plasma and desktop-session QA
+      remain in [doc/manual-qa.md](doc/manual-qa.md)).
 - [ ] **MPRIS album art in Flatpak (#652)**.
 - [ ] **Autostart without GNOME**: check the autostart `.desktop` and the
       portal background permission on each DE.
