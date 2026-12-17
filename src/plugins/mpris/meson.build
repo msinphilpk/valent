@@ -4,6 +4,7 @@
 # Dependencies
 plugin_mpris_deps = [
   libvalent_dep,
+  libportal_dep,
 ]
 
 # Sources

@@ -6,10 +6,12 @@
 #include "config.h"
 
 #include <math.h>
+#include <string.h>
 
 #include <glib/gi18n.h>
 #include <gio/gio.h>
 #include <json-glib/json-glib.h>
+#include <libportal/portal.h>
 #include <valent.h>
 
 #include "vdp-mpris-adapter.h"
@@ -28,6 +30,7 @@ struct _ValentMprisPlugin
   GPtrArray          *players;
 
   GHashTable         *transfers;
+  GHashTable         *pending_art;
   GHashTable         *pending;
   unsigned int        pending_list : 1;
   unsigned int        flush_id;
@@ -65,15 +68,271 @@ send_album_art_cb (ValentTransfer    *transfer,
                    ValentMprisPlugin *self)
 {
   g_autoptr (GError) error = NULL;
-  g_autofree char *id = NULL;
+  const char *requested_uri = NULL;
 
   g_assert (VALENT_IS_TRANSFER (transfer));
 
   if (!valent_transfer_execute_finish (transfer, result, &error))
     g_debug ("%s(): %s", G_STRFUNC, error->message);
 
-  id = valent_transfer_dup_id (transfer);
-  g_hash_table_remove (self->transfers, id);
+  if (self->transfers != NULL)
+    {
+      requested_uri = g_object_get_data (G_OBJECT (transfer), "requested-uri");
+      if (requested_uri != NULL)
+        g_hash_table_remove (self->transfers, requested_uri);
+    }
+}
+
+static GFile *
+valent_mpris_plugin_cache_album_art (ValentMprisPlugin *self,
+                                     const uint8_t     *data,
+                                     size_t             data_len)
+{
+  ValentContext *context = NULL;
+  g_autofree char *checksum = NULL;
+  g_autoptr (GFile) file = NULL;
+
+  g_assert (VALENT_IS_MPRIS_PLUGIN (self));
+
+  if (data == NULL || data_len == 0)
+    return NULL;
+
+  context = valent_extension_get_context (VALENT_EXTENSION (self));
+  checksum = g_compute_checksum_for_data (G_CHECKSUM_SHA256, data, data_len);
+  file = valent_context_get_cache_file (context, checksum);
+  if (file == NULL)
+    return NULL;
+
+  if (!g_file_query_exists (file, NULL) &&
+      !g_file_replace_contents (file,
+                                (const char *)data,
+                                data_len,
+                                NULL,
+                                FALSE,
+                                G_FILE_CREATE_PRIVATE,
+                                NULL,
+                                NULL,
+                                NULL))
+    return NULL;
+
+  return g_steal_pointer (&file);
+}
+
+static unsigned char *
+valent_mpris_plugin_decode_data_uri (const char *uri,
+                                     size_t     *out_len)
+{
+  const char *header;
+  const char *comma;
+  size_t header_len;
+  gboolean is_base64;
+
+  g_assert (uri != NULL);
+  g_assert (out_len != NULL);
+
+  *out_len = 0;
+
+  if (!g_str_has_prefix (uri, "data:"))
+    return NULL;
+
+  header = uri + strlen ("data:");
+  comma = strchr (header, ',');
+  if (comma == NULL || comma[1] == '\0')
+    return NULL;
+
+  header_len = (size_t)(comma - header);
+  is_base64 = header_len >= 6 &&
+              g_ascii_strncasecmp (comma - 6, "base64", 6) == 0 &&
+              (header_len == 6 || comma[-7] == ';');
+
+  if (is_base64)
+    {
+      unsigned char *decoded = g_base64_decode (comma + 1, out_len);
+
+      if (*out_len == 0)
+        g_clear_pointer (&decoded, g_free);
+
+      return decoded;
+    }
+
+  {
+    char *unescaped = g_uri_unescape_string (comma + 1, NULL);
+
+    if (unescaped != NULL)
+      {
+        *out_len = strlen (unescaped);
+        if (*out_len == 0)
+          g_clear_pointer (&unescaped, g_free);
+      }
+
+    return (unsigned char *)unescaped;
+  }
+}
+
+static void
+valent_mpris_plugin_start_album_art_transfer (ValentMprisPlugin *self,
+                                              ValentMediaPlayer *player,
+                                              const char        *requested_uri,
+                                              GFile             *source_file)
+{
+  g_autoptr (JsonBuilder) builder = NULL;
+  g_autoptr (JsonNode) packet = NULL;
+  g_autoptr (ValentTransfer) transfer = NULL;
+  g_autoptr (GCancellable) cancellable = NULL;
+  ValentDevice *device;
+
+  g_assert (VALENT_IS_MPRIS_PLUGIN (self));
+  g_assert (VALENT_IS_MEDIA_PLAYER (player));
+  g_assert (requested_uri != NULL);
+  g_assert (G_IS_FILE (source_file));
+
+  if (valent_object_in_destruction (VALENT_OBJECT (self)) ||
+      self->transfers == NULL ||
+      g_hash_table_contains (self->transfers, requested_uri))
+    return;
+
+  /* Build the payload packet */
+  valent_packet_init (&builder, "kdeconnect.mpris");
+  json_builder_set_member_name (builder, "player");
+  json_builder_add_string_value (builder, valent_media_player_get_name (player));
+  json_builder_set_member_name (builder, "albumArtUrl");
+  json_builder_add_string_value (builder, requested_uri);
+  json_builder_set_member_name (builder, "transferringAlbumArt");
+  json_builder_add_boolean_value (builder, TRUE);
+  packet = valent_packet_end (&builder);
+
+  /* Start the transfer */
+  device = valent_object_get_parent (VALENT_OBJECT (self));
+  transfer = valent_device_transfer_new (device, packet, source_file);
+  g_object_set_data_full (G_OBJECT (transfer),
+                          "requested-uri",
+                          g_strdup (requested_uri),
+                          g_free);
+
+  g_hash_table_insert (self->transfers,
+                       g_strdup (requested_uri),
+                       g_object_ref (transfer));
+
+  cancellable = valent_object_ref_cancellable (VALENT_OBJECT (self));
+  valent_transfer_execute (transfer,
+                           cancellable,
+                           (GAsyncReadyCallback)send_album_art_cb,
+                           self);
+}
+
+typedef struct
+{
+  ValentMediaPlayer *player;
+  char              *requested_uri;
+} HostAlbumArtRequest;
+
+static void
+host_album_art_request_free (gpointer data)
+{
+  HostAlbumArtRequest *req = data;
+
+  g_clear_object (&req->player);
+  g_clear_pointer (&req->requested_uri, g_free);
+  g_free (req);
+}
+
+static void
+read_host_album_art_cb (GSubprocess  *process,
+                        GAsyncResult *result,
+                        gpointer      user_data)
+{
+  g_autoptr (GTask) task = G_TASK (user_data);
+  ValentMprisPlugin *self = g_task_get_source_object (task);
+  HostAlbumArtRequest *req = g_task_get_task_data (task);
+  g_autoptr (GBytes) stdout_bytes = NULL;
+  g_autoptr (GError) error = NULL;
+  const uint8_t *data = NULL;
+  size_t data_len = 0;
+  g_autoptr (GFile) cached_file = NULL;
+
+  if (self->pending_art != NULL)
+    g_hash_table_remove (self->pending_art, req->requested_uri);
+
+  if (!g_subprocess_communicate_finish (process, result, &stdout_bytes, NULL, &error))
+    {
+      g_debug ("%s(): %s", G_STRFUNC, error->message);
+      return;
+    }
+
+  if (!g_subprocess_get_successful (process) || stdout_bytes == NULL)
+    {
+      g_debug ("%s(): failed to read host album art \"%s\"",
+               G_STRFUNC, req->requested_uri);
+      return;
+    }
+
+  data = g_bytes_get_data (stdout_bytes, &data_len);
+  if (data_len == 0 || data_len > 16 * 1024 * 1024)
+    {
+      g_debug ("%s(): ignoring host album art \"%s\" (size %" G_GSIZE_FORMAT ")",
+               G_STRFUNC, req->requested_uri, data_len);
+      return;
+    }
+
+  cached_file = valent_mpris_plugin_cache_album_art (self, data, data_len);
+  if (cached_file != NULL)
+    valent_mpris_plugin_start_album_art_transfer (self,
+                                                  req->player,
+                                                  req->requested_uri,
+                                                  cached_file);
+}
+
+static void
+valent_mpris_plugin_read_host_album_art (ValentMprisPlugin *self,
+                                         ValentMediaPlayer *player,
+                                         const char        *requested_uri,
+                                         const char        *host_path)
+{
+  g_autoptr (GSubprocess) process = NULL;
+  g_autoptr (GCancellable) cancellable = NULL;
+  g_autoptr (GTask) task = NULL;
+  g_autoptr (GError) error = NULL;
+  HostAlbumArtRequest *req;
+
+  g_assert (VALENT_IS_MPRIS_PLUGIN (self));
+  g_assert (VALENT_IS_MEDIA_PLAYER (player));
+  g_assert (requested_uri != NULL);
+  g_assert (host_path != NULL);
+
+  if (self->pending_art == NULL ||
+      g_hash_table_contains (self->pending_art, requested_uri))
+    return;
+
+  process = g_subprocess_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                              G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+                              &error,
+                              "flatpak-spawn",
+                              "--host",
+                              "cat",
+                              "--",
+                              host_path,
+                              NULL);
+  if (process == NULL)
+    {
+      g_debug ("%s(): %s", G_STRFUNC, error->message);
+      return;
+    }
+
+  req = g_new0 (HostAlbumArtRequest, 1);
+  req->player = g_object_ref (player);
+  req->requested_uri = g_strdup (requested_uri);
+
+  cancellable = valent_object_ref_cancellable (VALENT_OBJECT (self));
+  task = g_task_new (self, cancellable, NULL, NULL);
+  g_task_set_source_tag (task, valent_mpris_plugin_read_host_album_art);
+  g_task_set_task_data (task, req, host_album_art_request_free);
+
+  g_hash_table_add (self->pending_art, g_strdup (requested_uri));
+  g_subprocess_communicate_async (process,
+                                  NULL,
+                                  cancellable,
+                                  (GAsyncReadyCallback)read_host_album_art_cb,
+                                  g_steal_pointer (&task));
 }
 
 static void
@@ -85,10 +344,6 @@ valent_mpris_plugin_send_album_art (ValentMprisPlugin *self,
   const char *real_uri;
   g_autoptr (GFile) real_file = NULL;
   g_autoptr (GFile) requested_file = NULL;
-  g_autoptr (JsonBuilder) builder = NULL;
-  g_autoptr (JsonNode) packet = NULL;
-  g_autoptr (ValentTransfer) transfer = NULL;
-  ValentDevice *device;
 
   g_assert (VALENT_IS_MPRIS_PLUGIN (self));
 
@@ -105,6 +360,36 @@ valent_mpris_plugin_send_album_art (ValentMprisPlugin *self,
       return;
     }
 
+  /* Handle data: URIs directly via the plugin cache */
+  if (g_str_has_prefix (real_uri, "data:"))
+    {
+      g_autofree unsigned char *data = NULL;
+      size_t data_len = 0;
+      g_autoptr (GFile) cached_file = NULL;
+
+      if (!g_str_equal (requested_uri, real_uri))
+        {
+          g_warning ("Album art request \"%s\" doesn't match current track \"%s\"",
+                     requested_uri, real_uri);
+          return;
+        }
+
+      data = valent_mpris_plugin_decode_data_uri (real_uri, &data_len);
+      if (data == NULL)
+        {
+          g_debug ("%s(): failed to decode data URI album art", G_STRFUNC);
+          return;
+        }
+
+      cached_file = valent_mpris_plugin_cache_album_art (self, data, data_len);
+      if (cached_file != NULL)
+        valent_mpris_plugin_start_album_art_transfer (self,
+                                                      player,
+                                                      requested_uri,
+                                                      cached_file);
+      return;
+    }
+
   /* Compare normalized URLs */
   requested_file = g_file_new_for_uri (requested_uri);
   real_file = g_file_new_for_uri (real_uri);
@@ -116,28 +401,27 @@ valent_mpris_plugin_send_album_art (ValentMprisPlugin *self,
       return;
     }
 
-  /* Build the payload packet */
-  valent_packet_init (&builder, "kdeconnect.mpris");
-  json_builder_set_member_name (builder, "player");
-  json_builder_add_string_value (builder, valent_media_player_get_name (player));
-  json_builder_set_member_name (builder, "albumArtUrl");
-  json_builder_add_string_value (builder, requested_uri);
-  json_builder_set_member_name (builder, "transferringAlbumArt");
-  json_builder_add_boolean_value (builder, TRUE);
-  packet = valent_packet_end (&builder);
+  /* Inside Flatpak, host /tmp or unmounted player caches are invisible in the
+   * sandbox; fall back to reading via flatpak-spawn when available.
+   */
+  if (xdp_portal_running_under_flatpak () &&
+      g_file_is_native (real_file) &&
+      !g_file_query_exists (real_file, NULL))
+    {
+      g_autofree char *host_path = g_file_get_path (real_file);
 
-  /* Start the transfer */
-  device = valent_object_get_parent (VALENT_OBJECT (self));
-  transfer = valent_device_transfer_new (device, packet, real_file);
+      if (host_path != NULL)
+        valent_mpris_plugin_read_host_album_art (self,
+                                                 player,
+                                                 requested_uri,
+                                                 host_path);
+      return;
+    }
 
-  g_hash_table_insert (self->transfers,
-                       g_strdup (requested_uri),
-                       g_object_ref (transfer));
-
-  valent_transfer_execute (transfer,
-                           NULL,
-                           (GAsyncReadyCallback)send_album_art_cb,
-                           self);
+  valent_mpris_plugin_start_album_art_transfer (self,
+                                                player,
+                                                requested_uri,
+                                                real_file);
 }
 
 static gboolean
@@ -657,6 +941,7 @@ valent_mpris_plugin_destroy (ValentObject *object)
   valent_mpris_plugin_watch_media (self, FALSE);
   g_clear_pointer (&self->players, g_ptr_array_unref);
   g_clear_pointer (&self->pending, g_hash_table_unref);
+  g_clear_pointer (&self->pending_art, g_hash_table_unref);
   g_clear_pointer (&self->transfers, g_hash_table_unref);
 
   VALENT_OBJECT_CLASS (valent_mpris_plugin_parent_class)->destroy (object);
@@ -684,6 +969,10 @@ valent_mpris_plugin_init (ValentMprisPlugin *self)
                                            g_str_equal,
                                            g_free,
                                            g_object_unref);
+  self->pending_art = g_hash_table_new_full (g_str_hash,
+                                             g_str_equal,
+                                             g_free,
+                                             NULL);
   self->players = g_ptr_array_new ();
   self->pending = g_hash_table_new (NULL, NULL);
 }

@@ -323,6 +323,46 @@ test_mpris_plugin_handle_request (ValentTestFixture *fixture,
 
   json_node_unref (packet);
 
+  VALENT_TEST_CHECK ("Plugin transfers data URI Album Art");
+  {
+    g_autoptr (GFile) image_file = NULL;
+    g_autoptr (GBytes) image_bytes = NULL;
+    g_autofree char *encoded = NULL;
+    g_autofree char *data_uri = NULL;
+
+    image_file = g_file_new_for_uri ("resource:///tests/image.png");
+    image_bytes = g_file_load_bytes (image_file, NULL, NULL, &error);
+    g_assert_no_error (error);
+
+    encoded = g_base64_encode (g_bytes_get_data (image_bytes, NULL),
+                               g_bytes_get_size (image_bytes));
+    data_uri = g_strdup_printf ("data:image/png;base64,%s", encoded);
+
+    valent_mock_media_player_update_art (VALENT_MOCK_MEDIA_PLAYER (player),
+                                         data_uri);
+
+    packet = valent_test_fixture_expect_packet (fixture);
+    v_assert_packet_type (packet, "kdeconnect.mpris");
+    v_assert_packet_cmpstr (packet, "player", ==, "Mock Player");
+    v_assert_packet_cmpstr (packet, "albumArtUrl", ==, data_uri);
+    json_node_unref (packet);
+
+    packet = create_albumart_request (data_uri);
+    valent_test_fixture_handle_packet (fixture, packet);
+    json_node_unref (packet);
+
+    packet = valent_test_fixture_expect_packet (fixture);
+    v_assert_packet_type (packet, "kdeconnect.mpris");
+    v_assert_packet_cmpstr (packet, "player", ==, "Mock Player");
+    v_assert_packet_cmpstr (packet, "albumArtUrl", ==, data_uri);
+    g_assert_true (valent_packet_has_payload (packet));
+
+    valent_test_fixture_download (fixture, packet, &error);
+    g_assert_no_error (error);
+
+    json_node_unref (packet);
+  }
+
   VALENT_TEST_CHECK ("Plugin sends the list of players when changed");
   valent_mpris_impl_unexport (impl);
 
