@@ -30,6 +30,7 @@
 #define DEVICE_TYPE_TV       "tv"
 
 #define PAIR_REQUEST_ID           "pair-request"
+#define CERTIFICATE_ERROR_ID      "certificate-error"
 #define PAIR_REQUEST_TIMEOUT      (30)
 #define PAIR_CLOCK_SKEW_THRESHOLD (1800)
 
@@ -68,6 +69,7 @@ struct _ValentDevice
   /* State */
   GListModel      *channels;
   ValentChannel   *channel;
+  GError          *error;
   gboolean         paired;
   unsigned int     incoming_pair;
   unsigned int     outgoing_pair;
@@ -88,6 +90,7 @@ G_DEFINE_FINAL_TYPE_WITH_CODE (ValentDevice, valent_device, VALENT_TYPE_OBJECT,
 
 typedef enum {
   PROP_CONTEXT = 1,
+  PROP_ERROR,
   PROP_ICON_NAME,
   PROP_ID,
   PROP_NAME,
@@ -705,8 +708,74 @@ valent_device_set_paired (ValentDevice *self,
   self->paired = paired;
 
   valent_device_reset_pair (self);
+  if (!paired)
+    valent_device_set_error (self, NULL);
   valent_device_update_plugins (self);
   g_object_notify_by_pspec (G_OBJECT (self), properties [PROP_STATE]);
+}
+
+static void
+valent_device_notify_certificate_error (ValentDevice *device)
+{
+  GApplication *application = NULL;
+  g_autofree char *notification_id = NULL;
+  g_autoptr (GNotification) notification = NULL;
+  g_autoptr (GIcon) icon = NULL;
+  g_autofree char *title = NULL;
+  const char *body = NULL;
+
+  g_assert (VALENT_IS_DEVICE (device));
+
+  application = g_application_get_default ();
+  if (application == NULL)
+    return;
+
+  title = g_strdup_printf (_("Certificate expired for “%s”"),
+                           device->name != NULL ? device->name : device->id);
+  body = device->paired
+    ? _("Unpair this device and pair again to refresh its certificate.")
+    : _("Renew the certificate on this device before pairing.");
+  icon = g_themed_icon_new ("dialog-warning-symbolic");
+
+  notification = g_notification_new (title);
+  g_notification_set_body (notification, body);
+  g_notification_set_icon (notification, icon);
+  g_notification_set_default_action_and_target (notification,
+                                                "app.window",
+                                                "s",
+                                                device->id);
+  if (device->paired)
+    {
+      GVariantBuilder params;
+
+      g_variant_builder_init (&params, G_VARIANT_TYPE ("av"));
+      g_notification_add_button_with_target (notification,
+                                             _("Unpair"),
+                                             "app.device",
+                                             "(ssav)",
+                                             device->id,
+                                             "unpair",
+                                             &params);
+    }
+
+  notification_id = g_strdup_printf ("%s::%s", device->id, CERTIFICATE_ERROR_ID);
+  g_application_send_notification (application, notification_id, notification);
+}
+
+static void
+valent_device_withdraw_certificate_error (ValentDevice *device)
+{
+  GApplication *application = NULL;
+  g_autofree char *notification_id = NULL;
+
+  g_assert (VALENT_IS_DEVICE (device));
+
+  application = g_application_get_default ();
+  if (application == NULL)
+    return;
+
+  notification_id = g_strdup_printf ("%s::%s", device->id, CERTIFICATE_ERROR_ID);
+  g_application_withdraw_notification (application, notification_id);
 }
 
 static void
@@ -1183,6 +1252,7 @@ valent_device_finalize (GObject *object)
   /* State */
   g_clear_object (&self->channels);
   g_clear_object (&self->channel);
+  g_clear_error (&self->error);
 
   /* Plugins */
   g_clear_pointer (&self->plugins, g_hash_table_unref);
@@ -1205,6 +1275,10 @@ valent_device_get_property (GObject    *object,
     {
     case PROP_CONTEXT:
       g_value_set_object (value, self->context);
+      break;
+
+    case PROP_ERROR:
+      g_value_set_boxed (value, self->error);
       break;
 
     case PROP_ICON_NAME:
@@ -1246,6 +1320,7 @@ valent_device_set_property (GObject      *object,
       self->id = g_value_dup_string (value);
       break;
 
+    case PROP_ERROR:
     case PROP_ICON_NAME:
     case PROP_NAME:
     case PROP_STATE:
@@ -1320,6 +1395,20 @@ valent_device_class_init (ValentDeviceClass *klass)
                           G_PARAM_CONSTRUCT_ONLY |
                           G_PARAM_EXPLICIT_NOTIFY |
                           G_PARAM_STATIC_STRINGS));
+
+  /**
+   * ValentDevice:error: (getter get_error)
+   *
+   * The last channel or certificate error for the device, if any.
+   *
+   * Since: 1.0
+   */
+  properties [PROP_ERROR] =
+    g_param_spec_boxed ("error", NULL, NULL,
+                        G_TYPE_ERROR,
+                        (G_PARAM_READABLE |
+                         G_PARAM_EXPLICIT_NOTIFY |
+                         G_PARAM_STATIC_STRINGS));
 
   /**
    * ValentDevice:icon-name: (getter get_icon_name)
@@ -1695,11 +1784,62 @@ valent_device_add_channel (ValentDevice  *device,
   if (position == 0)
     g_set_object (&device->channel, channel);
 
+  valent_device_set_error (device, NULL);
+
   if (n_channels == 0)
     {
       valent_device_update_plugins (device);
       g_object_notify_by_pspec (G_OBJECT (device), properties[PROP_STATE]);
     }
+}
+
+/**
+ * valent_device_get_error: (get-property error)
+ * @device: a `ValentDevice`
+ *
+ * Get the last channel or certificate error for @device.
+ *
+ * Returns: (transfer none) (nullable): a `GError`, or %NULL
+ *
+ * Since: 1.0
+ */
+const GError *
+valent_device_get_error (ValentDevice *device)
+{
+  g_return_val_if_fail (VALENT_IS_DEVICE (device), NULL);
+
+  return device->error;
+}
+
+void
+valent_device_set_error (ValentDevice *device,
+                         const GError *error)
+{
+  gboolean changed;
+
+  g_return_if_fail (VALENT_IS_DEVICE (device));
+
+  if (error == NULL && device->error == NULL)
+    return;
+
+  changed = (error == NULL) != (device->error == NULL) ||
+            (error != NULL &&
+             (device->error->domain != error->domain ||
+              device->error->code != error->code ||
+              g_strcmp0 (device->error->message, error->message) != 0));
+  if (!changed)
+    return;
+
+  g_clear_error (&device->error);
+  if (error != NULL)
+    device->error = g_error_copy (error);
+
+  g_object_notify_by_pspec (G_OBJECT (device), properties[PROP_ERROR]);
+
+  if (device->error == NULL)
+    valent_device_withdraw_certificate_error (device);
+  else if (g_error_matches (device->error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE))
+    valent_device_notify_certificate_error (device);
 }
 
 /**

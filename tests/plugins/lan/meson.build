@@ -11,6 +11,7 @@ install_data(['avahi.py'],
 plugin_lan_test_deps = [
   libvalent_test_dep,
   plugin_lan_deps,
+  gnutls_dep,
 ]
 
 plugin_lan_tests = {

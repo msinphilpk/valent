@@ -3,8 +3,12 @@
 
 #include "config.h"
 
+#include <time.h>
+
 #include <gio/gio.h>
 #include <gio/gunixinputstream.h>
+#include <gnutls/gnutls.h>
+#include <gnutls/x509.h>
 #include <valent.h>
 #include <libvalent-test.h>
 
@@ -832,6 +836,155 @@ test_lan_service_compliance_test (gconstpointer user_data)
   g_test_trap_assert_failed ();
 }
 
+static GTlsCertificate *
+create_expired_certificate (const char *common_name)
+{
+  gnutls_x509_crt_t crt = NULL;
+  gnutls_x509_privkey_t privkey = NULL;
+  gnutls_datum_t crt_out = { 0, };
+  gnutls_datum_t privkey_out = { 0, };
+  g_autofree char *dn = NULL;
+  g_autofree char *combined = NULL;
+  unsigned char serial[20] = { 1, };
+  time_t now = time (NULL);
+  GTlsCertificate *ret = NULL;
+  g_autoptr (GError) error = NULL;
+  int rc;
+
+  rc = gnutls_x509_privkey_init (&privkey);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_privkey_generate (privkey,
+                                     GNUTLS_PK_ECDSA,
+                                     GNUTLS_CURVE_TO_BITS (GNUTLS_ECC_CURVE_SECP256R1),
+                                     0);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_privkey_export2 (privkey, GNUTLS_X509_FMT_PEM, &privkey_out);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  rc = gnutls_x509_crt_init (&crt);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_key (crt, privkey);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_version (crt, 3);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_activation_time (crt, now - 7200);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_expiration_time (crt, now - 3600);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_serial (crt, serial, sizeof (serial));
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  dn = g_strdup_printf ("O=Valent,OU=Valent,CN=%s", common_name);
+  rc = gnutls_x509_crt_set_dn (crt, dn, NULL);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_sign2 (crt, crt, privkey, GNUTLS_DIG_SHA512, 0);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_export2 (crt, GNUTLS_X509_FMT_PEM, &crt_out);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  combined = g_strdup_printf ("%.*s%.*s",
+                              (int)privkey_out.size, (const char *)privkey_out.data,
+                              (int)crt_out.size, (const char *)crt_out.data);
+  ret = g_tls_certificate_new_from_pem (combined, -1, &error);
+  g_assert_no_error (error);
+
+  gnutls_x509_crt_deinit (crt);
+  gnutls_x509_privkey_deinit (privkey);
+  gnutls_free (crt_out.data);
+  gnutls_free (privkey_out.data);
+
+  return ret;
+}
+
+typedef struct
+{
+  JsonNode *identity;
+  GError   *error;
+} ChannelErrorData;
+
+static void
+on_channel_error (ValentChannelService *service,
+                  JsonNode             *identity,
+                  const GError         *error,
+                  ChannelErrorData     *data)
+{
+  data->identity = json_node_ref (identity);
+  data->error = g_error_copy (error);
+}
+
+static void
+test_lan_service_expired_certificate (LanTestFixture *fixture,
+                                      gconstpointer   user_data)
+{
+  g_autofree char *peer_id = NULL;
+  g_autoptr (GSocketClient) client = NULL;
+  g_autoptr (GSocketConnection) connection = NULL;
+  g_autoptr (GIOStream) tls_stream = NULL;
+  ChannelErrorData err_data = { 0, };
+  gboolean identity_sent = FALSE;
+  GError *error = NULL;
+
+  g_initable_init (G_INITABLE (fixture->service), NULL, &error);
+  g_assert_no_error (error);
+
+  peer_id = g_strdup (valent_certificate_get_common_name (fixture->peer_certificate));
+  g_clear_object (&fixture->peer_certificate);
+  fixture->peer_certificate = create_expired_certificate (peer_id);
+
+  g_signal_connect (fixture->service,
+                    "channel-error",
+                    G_CALLBACK (on_channel_error),
+                    &err_data);
+
+  g_test_expect_message ("valent-lan-channel-service",
+                         G_LOG_LEVEL_WARNING,
+                         "*failed verification (*G_TLS_CERTIFICATE_EXPIRED*)*");
+
+  client = g_object_new (G_TYPE_SOCKET_CLIENT,
+                         "enable-proxy", FALSE,
+                         NULL);
+  g_socket_client_connect_to_host_async (client,
+                                         SERVICE_ADDR,
+                                         SERVICE_PORT,
+                                         NULL,
+                                         (GAsyncReadyCallback)g_socket_client_connect_to_host_cb,
+                                         &connection);
+  valent_test_await_pointer (&connection);
+
+  valent_packet_to_stream (g_io_stream_get_output_stream (G_IO_STREAM (connection)),
+                           fixture->peer_identity,
+                           NULL,
+                           (GAsyncReadyCallback)valent_packet_to_stream_cb,
+                           &identity_sent);
+  valent_test_await_boolean (&identity_sent);
+
+  valent_lan_connection_handshake_async (connection,
+                                         fixture->peer_certificate,
+                                         NULL,
+                                         FALSE,
+                                         NULL,
+                                         (GAsyncReadyCallback)valent_lan_connection_handshake_cb,
+                                         &tls_stream);
+  valent_test_await_pointer (&tls_stream);
+  valent_test_await_pointer (&err_data.error);
+
+  g_test_assert_expected_messages ();
+
+  g_assert_nonnull (err_data.identity);
+  g_assert_error (err_data.error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+
+  {
+    const char *reported_id = NULL;
+
+    g_assert_true (valent_packet_get_string (err_data.identity, "deviceId", &reported_id));
+    g_assert_cmpstr (reported_id, ==, peer_id);
+  }
+
+  g_signal_handlers_disconnect_by_data (fixture->service, &err_data);
+  g_clear_pointer (&err_data.identity, json_node_unref);
+  g_clear_error (&err_data.error);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -857,6 +1010,12 @@ main (int   argc,
               LanTestFixture, NULL,
               lan_service_fixture_set_up,
               test_lan_service_channel,
+              lan_service_fixture_tear_down);
+
+  g_test_add ("/plugins/lan/expired-certificate",
+              LanTestFixture, NULL,
+              lan_service_fixture_set_up,
+              test_lan_service_expired_certificate,
               lan_service_fixture_tear_down);
 
   for (size_t i = 0; i < G_N_ELEMENTS (compliance_tests); i++)

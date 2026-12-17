@@ -117,6 +117,10 @@ on_property_changed (GObject          *object,
       name = "Id";
       value = g_variant_new_string (valent_device_get_id (self->device));
     }
+  else
+    {
+      return;
+    }
 
   g_hash_table_replace (self->cache,
                         g_strdup (name),

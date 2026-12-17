@@ -263,6 +263,32 @@ on_channel (ValentChannelService *service,
 }
 
 static void
+on_channel_error (ValentChannelService *service,
+                  JsonNode             *identity,
+                  const GError         *error,
+                  ValentDeviceManager  *self)
+{
+  ValentDevice *device;
+
+  VALENT_ENTRY;
+
+  g_assert (VALENT_IS_CHANNEL_SERVICE (service));
+  g_assert (identity != NULL);
+  g_assert (error != NULL);
+  g_assert (VALENT_IS_DEVICE_MANAGER (self));
+
+  if ((device = valent_device_manager_ensure_device (self, identity)) == NULL)
+    VALENT_EXIT;
+
+  if (!valent_device_manager_check_device (self, device))
+    VALENT_EXIT;
+
+  valent_device_set_error (device, error);
+
+  VALENT_EXIT;
+}
+
+static void
 on_service_state (ValentExtension     *extension,
                   GParamSpec          *pspec,
                   ValentDeviceManager *self)
@@ -323,6 +349,11 @@ valent_device_manager_enable_plugin (ValentDeviceManager *self,
   g_signal_connect_object (plugin->extension,
                            "channel",
                            G_CALLBACK (on_channel),
+                           self,
+                           G_CONNECT_DEFAULT);
+  g_signal_connect_object (plugin->extension,
+                           "channel-error",
+                           G_CALLBACK (on_channel_error),
                            self,
                            G_CONNECT_DEFAULT);
   g_signal_connect_object (plugin->extension,

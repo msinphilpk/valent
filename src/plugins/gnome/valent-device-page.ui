@@ -44,10 +44,22 @@
               <object class="GtkStackPage">
                 <property name="name">disconnected</property>
                 <property name="child">
-                  <object class="AdwStatusPage">
+                  <object class="AdwStatusPage" id="disconnected_page">
                     <property name="icon-name">phonelink-off-symbolic</property>
                     <property name="title" translatable="yes">Disconnected</property>
                     <property name="description" translatable="yes">This device is currently unavailable</property>
+                    <property name="child">
+                      <object class="GtkButton" id="disconnected_unpair">
+                        <property name="label" translatable="yes">Unpair Device</property>
+                        <property name="action-name">device.unpair</property>
+                        <property name="halign">center</property>
+                        <property name="visible">0</property>
+                        <style>
+                          <class name="destructive-action"/>
+                          <class name="pill"/>
+                        </style>
+                      </object>
+                    </property>
                   </object>
                 </property>
               </object>

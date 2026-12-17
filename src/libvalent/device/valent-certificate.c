@@ -255,12 +255,63 @@ valent_certificate_new_finish (GAsyncResult  *result,
  *
  * Since: 1.0
  */
+static GTlsCertificate *
+valent_certificate_save_new (const char  *cert_path,
+                             const char  *key_path,
+                             const char  *common_name,
+                             GError     **error)
+{
+  g_autoptr (GTlsCertificate) ret = NULL;
+  g_autofree char *generated_cn = NULL;
+  g_autofree char *certificate_pem = NULL;
+  g_autofree char *private_key_pem = NULL;
+  const char *cn = common_name;
+  gboolean success;
+
+  if (cn == NULL)
+    {
+      generated_cn = valent_device_generate_id ();
+      cn = generated_cn;
+    }
+
+  ret = valent_certificate_generate (cn, error);
+  if (ret == NULL)
+    return NULL;
+
+  g_object_get (ret,
+                "certificate-pem", &certificate_pem,
+                "private-key-pem", &private_key_pem,
+                NULL);
+
+  success = g_file_set_contents_full (cert_path,
+                                      certificate_pem,
+                                      -1,
+                                      G_FILE_SET_CONTENTS_DURABLE,
+                                      0600,
+                                      error);
+  if (!success)
+    return NULL;
+
+  success = g_file_set_contents_full (key_path,
+                                      private_key_pem,
+                                      -1,
+                                      G_FILE_SET_CONTENTS_DURABLE,
+                                      0600,
+                                      error);
+  if (!success)
+    return NULL;
+
+  return g_steal_pointer (&ret);
+}
+
 GTlsCertificate *
 valent_certificate_new_sync (const char  *path,
                              GError     **error)
 {
+  g_autoptr (GTlsCertificate) ret = NULL;
   g_autofree char *cert_path = NULL;
   g_autofree char *key_path = NULL;
+  GTlsCertificateFlags errors = 0;
 
   g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
@@ -277,45 +328,29 @@ valent_certificate_new_sync (const char  *path,
 
   if (!g_file_test (cert_path, G_FILE_TEST_IS_REGULAR) ||
       !g_file_test (key_path, G_FILE_TEST_IS_REGULAR))
+    return valent_certificate_save_new (cert_path, key_path, NULL, error);
+
+  ret = g_tls_certificate_new_from_files (cert_path, key_path, error);
+  if (ret == NULL)
+    return NULL;
+
+  errors = g_tls_certificate_verify (ret, NULL, ret);
+  if ((errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED)) != 0)
     {
-      g_autoptr (GTlsCertificate) ret = NULL;
-      g_autofree char *cn = NULL;
-      g_autofree char *certificate_pem = NULL;
-      g_autofree char *private_key_pem = NULL;
-      gboolean success;
+      const char *cn = valent_certificate_get_common_name (ret);
+      g_autofree char *saved_cn = NULL;
 
-      cn = valent_device_generate_id ();
-      ret = valent_certificate_generate (cn, error);
-      if (ret == NULL)
-        return NULL;
+      if (cn != NULL && valent_device_validate_id (cn))
+        saved_cn = g_strdup (cn);
 
-      g_object_get (ret,
-                    "certificate-pem", &certificate_pem,
-                    "private-key-pem", &private_key_pem,
-                    NULL);
+      g_message ("Certificate \"%s\" is expired or not yet active; regenerating",
+                 saved_cn != NULL ? saved_cn : "unknown");
+      g_clear_object (&ret);
 
-      success = g_file_set_contents_full (cert_path,
-                                          certificate_pem,
-                                          -1,
-                                          G_FILE_SET_CONTENTS_DURABLE,
-                                          0600,
-                                          error);
-      if (!success)
-        return NULL;
-
-      success = g_file_set_contents_full (key_path,
-                                          private_key_pem,
-                                          -1,
-                                          G_FILE_SET_CONTENTS_DURABLE,
-                                          0600,
-                                          error);
-      if (!success)
-        return NULL;
-
-      return g_steal_pointer (&ret);
+      return valent_certificate_save_new (cert_path, key_path, saved_cn, error);
     }
 
-  return g_tls_certificate_new_from_files (cert_path, key_path, error);
+  return g_steal_pointer (&ret);
 }
 
 /**

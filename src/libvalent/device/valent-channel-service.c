@@ -60,9 +60,10 @@ static GParamSpec *properties[PROP_IDENTITY + 1] = { NULL, };
 
 typedef enum {
   CHANNEL,
+  CHANNEL_ERROR,
 } ValentChannelServiceSignal;
 
-static guint signals[CHANNEL + 1] = { 0, };
+static guint signals[CHANNEL_ERROR + 1] = { 0, };
 
 
 static inline void
@@ -638,6 +639,25 @@ valent_channel_service_class_init (ValentChannelServiceClass *klass)
   g_signal_set_va_marshaller (signals [CHANNEL],
                               G_TYPE_FROM_CLASS (klass),
                               g_cclosure_marshal_VOID__OBJECTv);
+
+  /**
+   * ValentChannelService::channel-error:
+   * @service: a `ValentChannelService`
+   * @identity: a `JsonNode`
+   * @error: a `GError`
+   *
+   * Emitted when negotiating a channel for @identity failed with @error.
+   *
+   * Since: 1.0
+   */
+  signals [CHANNEL_ERROR] =
+    g_signal_new ("channel-error",
+                  G_TYPE_FROM_CLASS (klass),
+                  G_SIGNAL_RUN_LAST,
+                  0,
+                  NULL, NULL,
+                  NULL,
+                  G_TYPE_NONE, 2, JSON_TYPE_NODE, G_TYPE_ERROR);
 }
 
 static void
@@ -808,5 +828,30 @@ valent_channel_service_channel (ValentChannelService *service,
     g_signal_emit (G_OBJECT (service), signals [CHANNEL], 0, channel);
   else if (!valent_object_in_destruction (VALENT_OBJECT (channel)))
     valent_object_destroy (VALENT_OBJECT (channel));
+}
+
+/**
+ * valent_channel_service_channel_error:
+ * @service: a `ValentChannelService`
+ * @identity: a `JsonNode`
+ * @error: a `GError`
+ *
+ * Emit [signal@Valent.ChannelService::channel-error] on @service.
+ *
+ * This method should only be called by implementations of
+ * [class@Valent.ChannelService].
+ *
+ * Since: 1.0
+ */
+void
+valent_channel_service_channel_error (ValentChannelService *service,
+                                      JsonNode             *identity,
+                                      const GError         *error)
+{
+  g_return_if_fail (VALENT_IS_CHANNEL_SERVICE (service));
+  g_return_if_fail (VALENT_IS_PACKET (identity));
+  g_return_if_fail (error != NULL);
+
+  g_signal_emit (G_OBJECT (service), signals [CHANNEL_ERROR], 0, identity, error);
 }
 

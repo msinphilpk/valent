@@ -38,6 +38,10 @@ VALENT_AVAILABLE_IN_1_0
 void              valent_channel_service_channel         (ValentChannelService *service,
                                                           ValentChannel        *channel);
 VALENT_AVAILABLE_IN_1_0
+void              valent_channel_service_channel_error   (ValentChannelService *service,
+                                                          JsonNode             *identity,
+                                                          const GError         *error);
+VALENT_AVAILABLE_IN_1_0
 GTlsCertificate * valent_channel_service_ref_certificate (ValentChannelService *self);
 VALENT_AVAILABLE_IN_1_0
 char            * valent_channel_service_dup_id          (ValentChannelService *service);

@@ -49,6 +49,8 @@ GListModel        * valent_device_get_channels         (ValentDevice         *de
 VALENT_AVAILABLE_IN_1_0
 ValentContext     * valent_device_get_context          (ValentDevice         *device);
 VALENT_AVAILABLE_IN_1_0
+const GError      * valent_device_get_error            (ValentDevice         *device);
+VALENT_AVAILABLE_IN_1_0
 const char        * valent_device_get_icon_name        (ValentDevice         *device);
 VALENT_AVAILABLE_IN_1_0
 const char        * valent_device_get_id               (ValentDevice         *device);

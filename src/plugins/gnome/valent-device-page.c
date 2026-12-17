@@ -31,6 +31,8 @@ struct _ValentDevicePage
   GtkWidget         *battery_status_level;
   GtkWidget         *connectivity_status;
   GtkWidget         *connectivity_status_box;
+  AdwStatusPage     *disconnected_page;
+  GtkWidget         *disconnected_unpair;
   AdwStatusPage     *pair_page;
   GtkWidget         *pair_request;
   GtkSpinner        *pair_spinner;
@@ -71,6 +73,41 @@ on_state_changed (ValentDevice     *device,
 
   if (!connected)
     {
+      const GError *error = valent_device_get_error (self->device);
+
+      if (error != NULL &&
+          g_error_matches (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE))
+        {
+          g_autofree char *description = NULL;
+          const char *name = valent_device_get_name (self->device);
+
+          if (paired)
+            {
+              description = g_strdup_printf (_("The TLS certificate for “%s” has expired. "
+                                               "Unpair this device and pair again to refresh its certificate."),
+                                             name != NULL ? name : valent_device_get_id (self->device));
+            }
+          else
+            {
+              description = g_strdup_printf (_("The TLS certificate presented by “%s” has expired. "
+                                               "Renew the certificate on that device before pairing."),
+                                             name != NULL ? name : valent_device_get_id (self->device));
+            }
+
+          adw_status_page_set_icon_name (self->disconnected_page, "dialog-warning-symbolic");
+          adw_status_page_set_title (self->disconnected_page, _("Certificate Expired"));
+          adw_status_page_set_description (self->disconnected_page, description);
+          gtk_widget_set_visible (self->disconnected_unpair, paired);
+        }
+      else
+        {
+          adw_status_page_set_icon_name (self->disconnected_page, "phonelink-off-symbolic");
+          adw_status_page_set_title (self->disconnected_page, _("Disconnected"));
+          adw_status_page_set_description (self->disconnected_page,
+                                           _("This device is currently unavailable"));
+          gtk_widget_set_visible (self->disconnected_unpair, FALSE);
+        }
+
       gtk_stack_set_visible_child_name (self->stack, "disconnected");
     }
   else if (!paired)
@@ -416,6 +453,11 @@ valent_device_page_constructed (GObject *object)
                            G_CALLBACK (on_state_changed),
                            self,
                            G_CONNECT_DEFAULT);
+  g_signal_connect_object (self->device,
+                           "notify::error",
+                           G_CALLBACK (on_state_changed),
+                           self,
+                           G_CONNECT_DEFAULT);
   on_state_changed (self->device, NULL, self);
 
   /* Battery Status
@@ -522,6 +564,8 @@ valent_device_page_class_init (ValentDevicePageClass *klass)
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, connectivity_status);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, connectivity_status_box);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, stack);
+  gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, disconnected_page);
+  gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, disconnected_unpair);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_page);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_request);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_spinner);

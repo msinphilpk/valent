@@ -26,6 +26,89 @@ valent_lan_connection_accept_certificate_cb (GTlsConnection       *connection,
   return TRUE;
 }
 
+static gboolean
+valent_lan_verify_peer_certificate (GTlsConnection   *connection,
+                                    GTlsCertificate  *trusted,
+                                    GError          **error)
+{
+  g_autoptr (GTlsCertificate) ca_certificate = NULL;
+  GTlsCertificate *peer_certificate = NULL;
+  const char *peer_common_name = NULL;
+  GTlsCertificateFlags errors = 0;
+
+  /* The certificate common name is validated as a device ID after the
+   * handshake, to sanitize queries to the filesystem for a trusted certificate.
+   */
+  peer_certificate = g_tls_connection_get_peer_certificate (connection);
+  peer_common_name = valent_certificate_get_common_name (peer_certificate);
+  if (!valent_device_validate_id (peer_common_name))
+    {
+      g_set_error (error,
+                   G_TLS_ERROR,
+                   G_TLS_ERROR_HANDSHAKE,
+                   "Certificate common name is not a valid device ID \"%s\"",
+                   peer_common_name);
+      return FALSE;
+    }
+
+  /* If @trusted is not provided, try to find a certificate in a device
+   * config directory. If neither are found, the certificate is verified
+   * as self-signed before being accepted per the trust-on-first-use policy.
+   *
+   * TODO: this should be handled by a managed cache object
+   */
+  if (trusted != NULL)
+    {
+      ca_certificate = g_object_ref (trusted);
+    }
+  else
+    {
+      g_autofree char *trusted_path = NULL;
+
+      trusted_path = g_build_filename (g_get_user_config_dir (), PACKAGE_NAME,
+                                       "device", peer_common_name,
+                                       "certificate.pem",
+                                       NULL);
+      ca_certificate = g_tls_certificate_new_from_file (trusted_path, NULL);
+      if (ca_certificate == NULL)
+        ca_certificate = g_object_ref (peer_certificate);
+    }
+
+  errors = g_tls_certificate_verify (peer_certificate, NULL, ca_certificate);
+  if (ca_certificate != peer_certificate)
+    {
+      GTlsCertificateFlags ca_errors;
+
+      ca_errors = g_tls_certificate_verify (ca_certificate, NULL, ca_certificate);
+      errors |= (ca_errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED));
+    }
+
+  if (errors != G_TLS_CERTIFICATE_NO_FLAGS)
+    {
+      g_autofree char *errors_str = NULL;
+      int code = G_TLS_ERROR_HANDSHAKE;
+
+      if ((errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED)) != 0)
+        code = G_TLS_ERROR_BAD_CERTIFICATE;
+
+      errors_str = g_flags_to_string (G_TYPE_TLS_CERTIFICATE_FLAGS, errors);
+      g_set_error (error,
+                   G_TLS_ERROR,
+                   code,
+                   "Certificate for \"%s\" failed verification (%s)",
+                   peer_common_name,
+                   errors_str);
+      return FALSE;
+    }
+
+  g_debug (ca_certificate == peer_certificate
+             ? "Accepting certificate \"%s\" per trust-on-first-use policy"
+             : "Accepting certificate \"%s\" per successful verification",
+           peer_common_name);
+
+  return TRUE;
+}
+
 /**
  * valent_lan_connection_handshake:
  * @connection: a `GSocketConnection`
@@ -57,10 +140,6 @@ valent_lan_connection_handshake (GSocketConnection  *connection,
 {
   GTlsBackend *backend;
   g_autoptr (GIOStream) ret = NULL;
-  g_autoptr (GTlsCertificate) ca_certificate = NULL;
-  GTlsCertificate *peer_certificate;
-  const char *peer_common_name = NULL;
-  GTlsCertificateFlags errors = 0;
 
   g_assert (G_IS_SOCKET_CONNECTION (connection));
   g_assert (G_IS_TLS_CERTIFICATE (certificate));
@@ -122,63 +201,8 @@ valent_lan_connection_handshake (GSocketConnection  *connection,
   if (!g_tls_connection_handshake (G_TLS_CONNECTION (ret), cancellable, error))
     return NULL;
 
-  /* The certificate common name is validated as a device ID after the
-   * handshake, to sanitize queries to the filesystem for a trusted certificate.
-   */
-  peer_certificate = g_tls_connection_get_peer_certificate (G_TLS_CONNECTION (ret));
-  peer_common_name = valent_certificate_get_common_name (peer_certificate);
-  if (!valent_device_validate_id (peer_common_name))
-    {
-      g_set_error (error,
-                   G_TLS_ERROR,
-                   G_TLS_ERROR_HANDSHAKE,
-                   "Certificate common name is not a valid device ID \"%s\"",
-                   peer_common_name);
-      return NULL;
-    }
-
-  /* If @trusted is not provided, try to find a certificate in a device
-   * config directory. If neither are found, the certificate is verified
-   * as self-signed before being accepted per the trust-on-first-use policy.
-   *
-   * TODO: this should be handled by a managed cache object
-   */
-  if (trusted != NULL)
-    {
-      ca_certificate = g_object_ref (trusted);
-    }
-  else
-    {
-      g_autofree char *trusted_path = NULL;
-
-      trusted_path = g_build_filename (g_get_user_config_dir(), PACKAGE_NAME,
-                                       "device", peer_common_name,
-                                       "certificate.pem",
-                                       NULL);
-      ca_certificate = g_tls_certificate_new_from_file (trusted_path, NULL);
-      if (ca_certificate == NULL)
-        ca_certificate = g_object_ref (peer_certificate);
-    }
-
-  errors = g_tls_certificate_verify (peer_certificate, NULL, ca_certificate);
-  if (errors != G_TLS_CERTIFICATE_NO_FLAGS)
-    {
-      g_autofree char *errors_str = NULL;
-
-      errors_str = g_flags_to_string (G_TYPE_TLS_CERTIFICATE_FLAGS, errors);
-      g_set_error (error,
-                   G_TLS_ERROR,
-                   G_TLS_ERROR_HANDSHAKE,
-                   "Certificate for \"%s\" failed verification (%s)",
-                   peer_common_name,
-                   errors_str);
-      return NULL;
-    }
-
-  g_debug (ca_certificate == peer_certificate
-             ? "Accepting certificate \"%s\" per trust-on-first-use policy"
-             : "Accepting certificate \"%s\" per successful verification",
-           peer_common_name);
+  if (!valent_lan_verify_peer_certificate (G_TLS_CONNECTION (ret), trusted, error))
+    return NULL;
 
   return g_steal_pointer (&ret);
 }
@@ -189,77 +213,15 @@ g_tls_connection_handshake_cb (GTlsConnection *connection,
                                gpointer        user_data)
 {
   g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
-  g_autoptr (GTlsCertificate) ca_certificate = NULL;
-  GTlsCertificate *trusted = NULL;
-  GTlsCertificate *peer_certificate = NULL;
-  const char *peer_common_name = NULL;
-  GTlsCertificateFlags errors = 0;
+  GTlsCertificate *trusted = g_task_get_task_data (task);
   GError *error = NULL;
 
-  if (!g_tls_connection_handshake_finish (connection, result, &error))
+  if (!g_tls_connection_handshake_finish (connection, result, &error) ||
+      !valent_lan_verify_peer_certificate (connection, trusted, &error))
     {
       g_task_return_error (task, g_steal_pointer (&error));
       return;
     }
-
-  /* The certificate common name is validated as a device ID after the
-   * handshake, to sanitize queries to the filesystem for a trusted certificate.
-   */
-  peer_certificate = g_tls_connection_get_peer_certificate (connection);
-  peer_common_name = valent_certificate_get_common_name (peer_certificate);
-  if (!valent_device_validate_id (peer_common_name))
-    {
-      g_task_return_new_error (task,
-                               G_TLS_ERROR,
-                               G_TLS_ERROR_HANDSHAKE,
-                               "Certificate common name is not a valid device ID \"%s\"",
-                               peer_common_name);
-      return;
-    }
-
-  /* If @trusted is not provided, try to find a certificate in a device
-   * config directory. If neither are found, the certificate is verified
-   * as self-signed before being accepted per the trust-on-first-use policy.
-   *
-   * TODO: this should be handled by a managed cache object
-   */
-  trusted = g_task_get_task_data (task);
-  if (trusted != NULL)
-    {
-      ca_certificate = g_object_ref (trusted);
-    }
-  else
-    {
-      g_autofree char *trusted_path = NULL;
-
-      trusted_path = g_build_filename (g_get_user_config_dir(), PACKAGE_NAME,
-                                       "device", peer_common_name,
-                                       "certificate.pem",
-                                       NULL);
-      ca_certificate = g_tls_certificate_new_from_file (trusted_path, NULL);
-      if (ca_certificate == NULL)
-        ca_certificate = g_object_ref (peer_certificate);
-    }
-
-  errors = g_tls_certificate_verify (peer_certificate, NULL, ca_certificate);
-  if (errors != G_TLS_CERTIFICATE_NO_FLAGS)
-    {
-      g_autofree char *errors_str = NULL;
-
-      errors_str = g_flags_to_string (G_TYPE_TLS_CERTIFICATE_FLAGS, errors);
-      g_task_return_new_error (task,
-                               G_TLS_ERROR,
-                               G_TLS_ERROR_HANDSHAKE,
-                               "Certificate for \"%s\" failed verification (%s)",
-                               peer_common_name,
-                               errors_str);
-      return;
-    }
-
-  g_debug (ca_certificate == peer_certificate
-             ? "Accepting certificate \"%s\" per trust-on-first-use policy"
-             : "Accepting certificate \"%s\" per successful verification",
-           peer_common_name);
 
   g_task_return_pointer (task, g_object_ref (connection), g_object_unref);
 }

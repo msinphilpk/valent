@@ -4,6 +4,7 @@
 # Dependencies
 libvalent_device_test_deps = [
   libvalent_test_dep,
+  gnutls_dep,
 ]
 
 libvalent_device_tests = [

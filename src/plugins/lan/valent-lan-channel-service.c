@@ -368,7 +368,13 @@ handshake_fiber (gpointer user_data)
                                                                          cancellable),
                                  &error);
   if (connection == NULL)
-    goto fail;
+    {
+      if (g_error_matches (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE) &&
+          data->peer_identity != NULL)
+        valent_channel_service_channel_error (service, data->peer_identity, error);
+
+      goto fail;
+    }
 
   g_clear_object (&data->connection);
   data->connection = g_steal_pointer (&connection);

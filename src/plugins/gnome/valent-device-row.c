@@ -231,20 +231,30 @@ valent_device_row_sync (ValentDeviceRow *self)
   g_assert (VALENT_IS_DEVICE (self->device));
 
   state = valent_device_get_state (self->device);
-  if ((state & VALENT_DEVICE_STATE_PAIRED) == 0)
+  if ((state & VALENT_DEVICE_STATE_CONNECTED) == 0 &&
+      valent_device_get_error (self->device) != NULL)
+    {
+      gtk_label_set_label (self->device_status, _("Certificate Expired"));
+      gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "dim-label");
+      gtk_widget_add_css_class (GTK_WIDGET (self->device_status), "warning");
+    }
+  else if ((state & VALENT_DEVICE_STATE_PAIRED) == 0)
     {
       gtk_label_set_label (self->device_status, _("Unpaired"));
       gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "dim-label");
+      gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "warning");
     }
   else if ((state & VALENT_DEVICE_STATE_CONNECTED) == 0)
     {
       gtk_label_set_label (self->device_status, _("Disconnected"));
       gtk_widget_add_css_class (GTK_WIDGET (self->device_status), "dim-label");
+      gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "warning");
     }
   else
     {
       gtk_label_set_label (self->device_status, _("Connected"));
       gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "dim-label");
+      gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "warning");
     }
 
   enabled = g_action_group_get_action_enabled (action_group, "battery.state");
@@ -274,6 +284,11 @@ valent_device_row_constructed (GObject *object)
                               G_BINDING_SYNC_CREATE);
       g_signal_connect_object (self->device,
                                "notify::state",
+                               G_CALLBACK (valent_device_row_sync),
+                               self,
+                               G_CONNECT_SWAPPED);
+      g_signal_connect_object (self->device,
+                               "notify::error",
                                G_CALLBACK (valent_device_row_sync),
                                self,
                                G_CONNECT_SWAPPED);
