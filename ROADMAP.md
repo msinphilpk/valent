@@ -11,6 +11,27 @@ commits since 2026-03-15).
 
 ## Session log and next steps
 
+### 2026-12-17 (session 8)
+
+* Implemented **#712 (expired certificates)**:
+  * Updated `valent_certificate_new_sync()` in
+    `src/libvalent/device/valent-certificate.c` to verify loaded local
+    certificates and regenerate expired/not-yet-active certificates while
+    preserving the existing device ID common name.
+  * Refactored `src/plugins/lan/valent-lan-utils.c` (`valent_lan_verify_peer_certificate()`)
+    to check both peer and pinned CA certificate expiry and report
+    `G_TLS_ERROR_BAD_CERTIFICATE`, and updated `ValentLanChannelService` to emit
+    `ValentChannelService::channel-error` instead of failing silently.
+  * Added `ValentDevice:error` (`valent_device_get_error()` /
+    `valent_device_set_error()`), cleared on connection or unpairing, wired
+    `ValentDeviceManager` to `channel-error`, guarded `ValentDeviceImpl` against
+    unrelated property notifications, and surfaced peer certificate expiration
+    in `ValentDevicePage`, `ValentDeviceRow`, and desktop `GNotification` with
+    an Unpair action for paired devices.
+  * Added unit tests in `tests/libvalent/device/test-certificate.c`
+    (`/libvalent/device/certificate/expired`) and
+    `tests/plugins/lan/test-lan-plugin.c` (`/plugins/lan/expired-certificate`).
+
 ### 2026-12-17 (session 7)
 
 * Verified and pushed Session 6 (`ab75f6ac`, `f3b91eb0`).
@@ -179,17 +200,17 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0 and all Phase 1 code items (`#624`/`#1087` Wayland clipboard, wlroots
-remote input, `#431` StatusNotifierItem tray icon, `#983` `fdo` notifications,
-`#652` MPRIS album art in Flatpak, and non-GNOME autostart) are implemented and
-tested. Next up:
+Phase 0, Phase 1 code items (`#624`/`#1087`, wlroots remote input, `#431`,
+`#983`, `#652`, non-GNOME autostart), and Phase 2 `#712` (expired certificates)
+are implemented and tested. Next up:
 
-1. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
+1. **Continue Phase 2 (Security and protocol hardening):** certificate pinning
+   and TLS SNI device-ID checks (`lan/valent-lan-utils.c`, `valent-device.c`),
+   scheduled fuzzing (`-Dfuzz_tests=true`), narrowing Flatpak permissions,
+   rate-limiting pairing/shares, and updating `SECURITY.md`.
+2. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
    Flatpak MPRIS album art, and autostart across target DEs).
-2. **Start Phase 2 (Security and protocol hardening):** `#712` expired
-   certificates, certificate pinning and TLS SNI device-ID checks, scheduled
-   fuzzing (`-Dfuzz_tests=true`), and narrowing Flatpak permissions.
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -358,8 +379,11 @@ Exit criteria: the QA matrix passes on all target DEs.
 
 ## Phase 2: Security and protocol hardening
 
-- [ ] **#712** Handle expired certificates: regenerate our own and surface the
-      peer's in the UI instead of failing silently. `[Claude review]`
+- [x] **#712** Handle expired certificates: regenerate our own (`valent_certificate_new_sync()`)
+      while preserving the device ID, and surface the peer's expired/pinned
+      certificate via `ValentChannelService::channel-error` -> `ValentDevice:error`
+      in `ValentDevicePage`, `ValentDeviceRow`, and `GNotification` (verified with
+      `test-certificate` and `test-lan-plugin`). `[Claude review]`
 - [ ] Certificate pinning and TLS SNI device-ID checks
       (`lan/valent-lan-utils.c:81-96,323-338`, `valent-device.c:654`).
       `[Claude review]`
