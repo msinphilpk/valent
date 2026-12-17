@@ -653,9 +653,6 @@ valent_device_set_paired (ValentDevice *self,
 
   /* Store the certificate in the configuration directory if paired,
    * otherwise delete the certificate and clear the data context.
-   *
-   * TODO: KDE Connect uses certificate pinning, but there is no shared resource
-   *       mediating between a ValentDevice and a ValentChannelService.
    */
   certificate_file = valent_context_get_config_file (self->context,
                                                      "certificate.pem");
@@ -724,17 +721,32 @@ valent_device_notify_certificate_error (ValentDevice *device)
   g_autofree char *title = NULL;
   const char *body = NULL;
 
+  gboolean expired = FALSE;
+
   g_assert (VALENT_IS_DEVICE (device));
 
   application = g_application_get_default ();
   if (application == NULL)
     return;
 
-  title = g_strdup_printf (_("Certificate expired for “%s”"),
-                           device->name != NULL ? device->name : device->id);
-  body = device->paired
-    ? _("Unpair this device and pair again to refresh its certificate.")
-    : _("Renew the certificate on this device before pairing.");
+  expired = device->error != NULL &&
+            (strstr (device->error->message, "G_TLS_CERTIFICATE_EXPIRED") != NULL ||
+             strstr (device->error->message, "G_TLS_CERTIFICATE_NOT_ACTIVATED") != NULL);
+
+  if (expired)
+    {
+      title = g_strdup_printf (_("Certificate expired for “%s”"),
+                               device->name != NULL ? device->name : device->id);
+      body = device->paired
+        ? _("Unpair this device and pair again to refresh its certificate.")
+        : _("Renew the certificate on this device before pairing.");
+    }
+  else
+    {
+      title = g_strdup_printf (_("Certificate mismatch for “%s”"),
+                               device->name != NULL ? device->name : device->id);
+      body = _("Unpair this device and pair again to trust the new certificate.");
+    }
   icon = g_themed_icon_new ("dialog-warning-symbolic");
 
   notification = g_notification_new (title);
@@ -1742,6 +1754,45 @@ channel_sort_func (gconstpointer a,
  *
  * Since: 1.0
  */
+static gboolean
+valent_device_verify_channel (ValentDevice  *self,
+                              ValentChannel *channel)
+{
+  g_autoptr (GFile) certificate_file = NULL;
+  g_autoptr (GTlsCertificate) pinned = NULL;
+  g_autoptr (GTlsCertificate) peer_cert = NULL;
+  const char *peer_cn = NULL;
+
+  if (!self->paired)
+    return TRUE;
+
+  certificate_file = valent_context_get_config_file (self->context,
+                                                     "certificate.pem");
+  if (!g_file_query_exists (certificate_file, NULL))
+    return TRUE;
+
+  pinned = g_tls_certificate_new_from_file (g_file_peek_path (certificate_file), NULL);
+  peer_cert = valent_channel_ref_peer_certificate (channel);
+  peer_cn = peer_cert != NULL ? valent_certificate_get_common_name (peer_cert) : NULL;
+
+  if (pinned == NULL || peer_cert == NULL ||
+      g_strcmp0 (peer_cn, self->id) != 0 ||
+      !g_tls_certificate_is_same (peer_cert, pinned))
+    {
+      g_autoptr (GError) error = NULL;
+
+      error = g_error_new (G_TLS_ERROR,
+                           G_TLS_ERROR_BAD_CERTIFICATE,
+                           "Certificate for \"%s\" failed verification (G_TLS_CERTIFICATE_UNKNOWN_CA)",
+                           self->id);
+      g_warning ("%s(): %s", G_STRFUNC, error->message);
+      valent_device_set_error (self, error);
+      return FALSE;
+    }
+
+  return TRUE;
+}
+
 void
 valent_device_add_channel (ValentDevice  *device,
                            ValentChannel *channel)
@@ -1753,6 +1804,13 @@ valent_device_add_channel (ValentDevice  *device,
 
   g_return_if_fail (VALENT_IS_DEVICE (device));
   g_return_if_fail (VALENT_IS_CHANNEL (channel));
+
+  if (!valent_device_verify_channel (device, channel))
+    {
+      if (!valent_object_in_destruction (VALENT_OBJECT (channel)))
+        valent_object_destroy (VALENT_OBJECT (channel));
+      return;
+    }
 
   g_signal_connect_object (channel,
                            "destroy",

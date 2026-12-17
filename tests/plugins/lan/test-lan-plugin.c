@@ -292,6 +292,7 @@ test_lan_service_incoming_broadcast (LanTestFixture *fixture,
   valent_lan_connection_handshake_async (connection,
                                          fixture->peer_certificate,
                                          NULL, /* trusted certificate */
+                                         device_id,
                                          TRUE, /* is_client */
                                          NULL,
                                          (GAsyncReadyCallback)valent_lan_connection_handshake_cb,
@@ -445,13 +446,19 @@ test_lan_service_outgoing_broadcast (LanTestFixture *fixture,
   valent_test_await_boolean (&done);
 
   VALENT_TEST_CHECK ("The service negotiates TLS connections as the client");
-  valent_lan_connection_handshake_async (connection,
-                                         fixture->peer_certificate,
-                                         NULL,  /* trusted certificate */
-                                         FALSE, /* is_client */
-                                         NULL,
-                                         (GAsyncReadyCallback)valent_lan_connection_handshake_cb,
-                                         &tls_stream);
+  {
+    const char *device_id = NULL;
+
+    valent_packet_get_string (peer_identity, "deviceId", &device_id);
+    valent_lan_connection_handshake_async (connection,
+                                           fixture->peer_certificate,
+                                           NULL,  /* trusted certificate */
+                                           device_id,
+                                           FALSE, /* is_client */
+                                           NULL,
+                                           (GAsyncReadyCallback)valent_lan_connection_handshake_cb,
+                                           &tls_stream);
+  }
   valent_test_await_pointer (&tls_stream);
 
   /* The service emits ::channel as soon as the handshake completes, which may
@@ -722,12 +729,12 @@ static LanTestCase compliance_tests[] = {
   },
   {
     .name = TEST_INCOMING_TLS_CERTIFICATE,
-    .errmsg = "*device ID does not match certificate common name*", // TODO
+    .errmsg = "*failed verification (*G_TLS_CERTIFICATE_UNKNOWN_CA*)*",
     .func = (LanFixtureFunc)test_lan_service_incoming_broadcast,
   },
   {
     .name = TEST_OUTGOING_TLS_CERTIFICATE,
-    .errmsg = "*device ID does not match certificate common name*", // TODO
+    .errmsg = "*failed verification (*G_TLS_CERTIFICATE_UNKNOWN_CA*)*",
     .func = (LanFixtureFunc)test_lan_service_outgoing_broadcast,
   },
   {
@@ -751,6 +758,68 @@ static LanTestCase compliance_tests[] = {
     .func = (LanFixtureFunc)test_lan_service_outgoing_broadcast,
   },
 };
+
+static GTlsCertificate *
+create_test_certificate (const char *common_name,
+                         time_t      not_before_offset,
+                         time_t      not_after_offset)
+{
+  gnutls_x509_crt_t crt = NULL;
+  gnutls_x509_privkey_t privkey = NULL;
+  gnutls_datum_t crt_out = { 0, };
+  gnutls_datum_t privkey_out = { 0, };
+  g_autofree char *dn = NULL;
+  g_autofree char *combined = NULL;
+  unsigned char serial[20] = { 1, };
+  time_t now = time (NULL);
+  GTlsCertificate *ret = NULL;
+  g_autoptr (GError) error = NULL;
+  int rc;
+
+  rc = gnutls_x509_privkey_init (&privkey);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_privkey_generate (privkey,
+                                     GNUTLS_PK_ECDSA,
+                                     GNUTLS_CURVE_TO_BITS (GNUTLS_ECC_CURVE_SECP256R1),
+                                     0);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_privkey_export2 (privkey, GNUTLS_X509_FMT_PEM, &privkey_out);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  rc = gnutls_x509_crt_init (&crt);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_key (crt, privkey);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_version (crt, 3);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_activation_time (crt, now + not_before_offset);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_expiration_time (crt, now + not_after_offset);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_set_serial (crt, serial, sizeof (serial));
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  dn = g_strdup_printf ("O=Valent,OU=Valent,CN=%s", common_name);
+  rc = gnutls_x509_crt_set_dn (crt, dn, NULL);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_sign2 (crt, crt, privkey, GNUTLS_DIG_SHA512, 0);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+  rc = gnutls_x509_crt_export2 (crt, GNUTLS_X509_FMT_PEM, &crt_out);
+  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
+
+  combined = g_strdup_printf ("%.*s%.*s",
+                              (int)privkey_out.size, (const char *)privkey_out.data,
+                              (int)crt_out.size, (const char *)crt_out.data);
+  ret = g_tls_certificate_new_from_pem (combined, -1, &error);
+  g_assert_no_error (error);
+
+  gnutls_x509_crt_deinit (crt);
+  gnutls_x509_privkey_deinit (privkey);
+  gnutls_free (crt_out.data);
+  gnutls_free (privkey_out.data);
+
+  return ret;
+}
 
 static void
 test_lan_service_compliance_test (gconstpointer user_data)
@@ -789,32 +858,32 @@ test_lan_service_compliance_test (gconstpointer user_data)
                g_strcmp0 (test_name, TEST_OUTGOING_TLS_CERTIFICATE) == 0)
         {
           g_autofree char *peer_dir = NULL;
+          g_autofree char *cert_path = NULL;
           g_autofree char *peer_pem = NULL;
-          const char *peer_id = NULL;
+          g_autofree char *peer_id = NULL;
 
-          /* Install a certificate for the peer that won't match the one
-           * presented during the TLS handshake.
-           *
-           * TODO: test the case where the certificate common name matches the
-           *       device ID, but the certificate is different.
+          /* Pin a certificate for `peer_id` on disk, then connect with a
+           * different certificate that shares the same `CN = peer_id`.
            */
-          peer_id = valent_certificate_get_common_name (fixture->peer_certificate);
+          peer_id = g_strdup (valent_certificate_get_common_name (fixture->peer_certificate));
           peer_dir = g_build_filename (g_get_user_config_dir(), PACKAGE_NAME,
                                        "device", peer_id,
                                        NULL);
           g_mkdir_with_parents (peer_dir, 0700);
+          cert_path = g_build_filename (peer_dir, "certificate.pem", NULL);
+          g_object_get (fixture->peer_certificate,
+                        "certificate-pem", &peer_pem,
+                        NULL);
+          g_assert_true (g_file_set_contents (cert_path, peer_pem, -1, NULL));
 
           g_clear_object (&fixture->peer_certificate);
-          fixture->peer_certificate = valent_certificate_new_sync (peer_dir, NULL);
+          fixture->peer_certificate = create_test_certificate (peer_id, -3600, 86400);
         }
       else if (g_strcmp0 (test_name, TEST_INCOMING_TLS_IDENTITY) == 0 ||
                g_strcmp0 (test_name, TEST_OUTGOING_TLS_IDENTITY) == 0)
         {
           /* Connect using a certificate with a common name that won't match
            * the `deviceId` field in the identity packet.
-           *
-           * TODO: test the case where the certificate common name matches the
-           *       device ID, but the certificate is different.
            */
           g_clear_object (&fixture->peer_certificate);
           fixture->peer_certificate = valent_certificate_new_sync (NULL, NULL);
@@ -834,66 +903,6 @@ test_lan_service_compliance_test (gconstpointer user_data)
   g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
   g_test_trap_assert_stderr (test_case->errmsg);
   g_test_trap_assert_failed ();
-}
-
-static GTlsCertificate *
-create_expired_certificate (const char *common_name)
-{
-  gnutls_x509_crt_t crt = NULL;
-  gnutls_x509_privkey_t privkey = NULL;
-  gnutls_datum_t crt_out = { 0, };
-  gnutls_datum_t privkey_out = { 0, };
-  g_autofree char *dn = NULL;
-  g_autofree char *combined = NULL;
-  unsigned char serial[20] = { 1, };
-  time_t now = time (NULL);
-  GTlsCertificate *ret = NULL;
-  g_autoptr (GError) error = NULL;
-  int rc;
-
-  rc = gnutls_x509_privkey_init (&privkey);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_privkey_generate (privkey,
-                                     GNUTLS_PK_ECDSA,
-                                     GNUTLS_CURVE_TO_BITS (GNUTLS_ECC_CURVE_SECP256R1),
-                                     0);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_privkey_export2 (privkey, GNUTLS_X509_FMT_PEM, &privkey_out);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-
-  rc = gnutls_x509_crt_init (&crt);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_set_key (crt, privkey);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_set_version (crt, 3);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_set_activation_time (crt, now - 7200);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_set_expiration_time (crt, now - 3600);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_set_serial (crt, serial, sizeof (serial));
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-
-  dn = g_strdup_printf ("O=Valent,OU=Valent,CN=%s", common_name);
-  rc = gnutls_x509_crt_set_dn (crt, dn, NULL);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_sign2 (crt, crt, privkey, GNUTLS_DIG_SHA512, 0);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-  rc = gnutls_x509_crt_export2 (crt, GNUTLS_X509_FMT_PEM, &crt_out);
-  g_assert_cmpint (rc, ==, GNUTLS_E_SUCCESS);
-
-  combined = g_strdup_printf ("%.*s%.*s",
-                              (int)privkey_out.size, (const char *)privkey_out.data,
-                              (int)crt_out.size, (const char *)crt_out.data);
-  ret = g_tls_certificate_new_from_pem (combined, -1, &error);
-  g_assert_no_error (error);
-
-  gnutls_x509_crt_deinit (crt);
-  gnutls_x509_privkey_deinit (privkey);
-  gnutls_free (crt_out.data);
-  gnutls_free (privkey_out.data);
-
-  return ret;
 }
 
 typedef struct
@@ -929,7 +938,7 @@ test_lan_service_expired_certificate (LanTestFixture *fixture,
 
   peer_id = g_strdup (valent_certificate_get_common_name (fixture->peer_certificate));
   g_clear_object (&fixture->peer_certificate);
-  fixture->peer_certificate = create_expired_certificate (peer_id);
+  fixture->peer_certificate = create_test_certificate (peer_id, -7200, -3600);
 
   g_signal_connect (fixture->service,
                     "channel-error",
@@ -960,6 +969,7 @@ test_lan_service_expired_certificate (LanTestFixture *fixture,
 
   valent_lan_connection_handshake_async (connection,
                                          fixture->peer_certificate,
+                                         NULL,
                                          NULL,
                                          FALSE,
                                          NULL,

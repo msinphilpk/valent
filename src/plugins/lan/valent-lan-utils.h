@@ -57,12 +57,14 @@ G_BEGIN_DECLS
 GIOStream * valent_lan_connection_handshake        (GSocketConnection    *connection,
                                                     GTlsCertificate      *certificate,
                                                     GTlsCertificate      *trusted,
+                                                    const char           *device_id,
                                                     gboolean              is_client,
                                                     GCancellable         *cancellable,
                                                     GError              **error);
 void        valent_lan_connection_handshake_async  (GSocketConnection    *connection,
                                                     GTlsCertificate      *certificate,
                                                     GTlsCertificate      *trusted,
+                                                    const char           *device_id,
                                                     gboolean              is_client,
                                                     GCancellable         *cancellable,
                                                     GAsyncReadyCallback   callback,
@@ -73,6 +75,7 @@ GIOStream * valent_lan_connection_handshake_finish (GSocketConnection    *connec
 DexFuture * valent_lan_connection_handshake_future (GSocketConnection    *connection,
                                                     GTlsCertificate      *certificate,
                                                     GTlsCertificate      *trusted,
+                                                    const char           *device_id,
                                                     gboolean              is_client,
                                                     GCancellable         *cancellable);
 DexFuture * valent_packet_from_stream_future       (GInputStream         *stream,

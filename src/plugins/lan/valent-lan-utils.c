@@ -26,15 +26,35 @@ valent_lan_connection_accept_certificate_cb (GTlsConnection       *connection,
   return TRUE;
 }
 
+static GSocketConnectable *
+valent_lan_create_server_identity (const char *device_id)
+{
+  if (device_id == NULL || *device_id == '\0')
+    return NULL;
+
+  /* GnuTLS SNI requires valid DNS hostname characters; legacy KDE Connect
+   * device IDs with underscores cannot be used as DNS names.
+   */
+  for (size_t i = 0; device_id[i] != '\0'; i++)
+    {
+      if (!g_ascii_isalnum (device_id[i]) && device_id[i] != '-')
+        return NULL;
+    }
+
+  return g_network_address_new (device_id, 0);
+}
+
 static gboolean
 valent_lan_verify_peer_certificate (GTlsConnection   *connection,
                                     GTlsCertificate  *trusted,
+                                    const char       *expected_id,
                                     GError          **error)
 {
   g_autoptr (GTlsCertificate) ca_certificate = NULL;
   GTlsCertificate *peer_certificate = NULL;
   const char *peer_common_name = NULL;
   GTlsCertificateFlags errors = 0;
+  gboolean pinned = FALSE;
 
   /* The certificate common name is validated as a device ID after the
    * handshake, to sanitize queries to the filesystem for a trusted certificate.
@@ -51,33 +71,47 @@ valent_lan_verify_peer_certificate (GTlsConnection   *connection,
       return FALSE;
     }
 
+  if (expected_id != NULL && !g_str_equal (peer_common_name, expected_id))
+    {
+      g_set_error (error,
+                   G_TLS_ERROR,
+                   G_TLS_ERROR_HANDSHAKE,
+                   "Expected \"%s\" (device ID does not match certificate common name \"%s\")",
+                   expected_id,
+                   peer_common_name);
+      return FALSE;
+    }
+
   /* If @trusted is not provided, try to find a certificate in a device
    * config directory. If neither are found, the certificate is verified
    * as self-signed before being accepted per the trust-on-first-use policy.
-   *
-   * TODO: this should be handled by a managed cache object
    */
   if (trusted != NULL)
     {
       ca_certificate = g_object_ref (trusted);
+      pinned = TRUE;
     }
   else
     {
-      g_autofree char *trusted_path = NULL;
+      g_autoptr (ValentContext) context = NULL;
+      g_autoptr (GFile) cert_file = NULL;
 
-      trusted_path = g_build_filename (g_get_user_config_dir (), PACKAGE_NAME,
-                                       "device", peer_common_name,
-                                       "certificate.pem",
-                                       NULL);
-      ca_certificate = g_tls_certificate_new_from_file (trusted_path, NULL);
-      if (ca_certificate == NULL)
+      context = valent_context_new (NULL, "device", peer_common_name);
+      cert_file = valent_context_get_config_file (context, "certificate.pem");
+      ca_certificate = g_tls_certificate_new_from_file (g_file_peek_path (cert_file), NULL);
+      if (ca_certificate != NULL)
+        pinned = TRUE;
+      else
         ca_certificate = g_object_ref (peer_certificate);
     }
 
   errors = g_tls_certificate_verify (peer_certificate, NULL, ca_certificate);
-  if (ca_certificate != peer_certificate)
+  if (pinned)
     {
       GTlsCertificateFlags ca_errors;
+
+      if (!g_tls_certificate_is_same (peer_certificate, ca_certificate))
+        errors |= G_TLS_CERTIFICATE_UNKNOWN_CA;
 
       ca_errors = g_tls_certificate_verify (ca_certificate, NULL, ca_certificate);
       errors |= (ca_errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED));
@@ -88,7 +122,8 @@ valent_lan_verify_peer_certificate (GTlsConnection   *connection,
       g_autofree char *errors_str = NULL;
       int code = G_TLS_ERROR_HANDSHAKE;
 
-      if ((errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED)) != 0)
+      if (pinned ||
+          (errors & (G_TLS_CERTIFICATE_EXPIRED | G_TLS_CERTIFICATE_NOT_ACTIVATED)) != 0)
         code = G_TLS_ERROR_BAD_CERTIFICATE;
 
       errors_str = g_flags_to_string (G_TYPE_TLS_CERTIFICATE_FLAGS, errors);
@@ -101,7 +136,7 @@ valent_lan_verify_peer_certificate (GTlsConnection   *connection,
       return FALSE;
     }
 
-  g_debug (ca_certificate == peer_certificate
+  g_debug (!pinned
              ? "Accepting certificate \"%s\" per trust-on-first-use policy"
              : "Accepting certificate \"%s\" per successful verification",
            peer_common_name);
@@ -134,6 +169,7 @@ GIOStream *
 valent_lan_connection_handshake (GSocketConnection  *connection,
                                  GTlsCertificate    *certificate,
                                  GTlsCertificate    *trusted,
+                                 const char         *device_id,
                                  gboolean            is_client,
                                  GCancellable       *cancellable,
                                  GError            **error)
@@ -156,24 +192,19 @@ valent_lan_connection_handshake (GSocketConnection  *connection,
    *       When negotiating an auxiliary connection, a KDE Connect device
    *       acts as the TLS server when accepting TCP connections,
    *       and the TLS client when opening TCP connections.
-   *
-   * TODO: If a database returned by [ctor@Gio.TlsFileDatabase.new] were used
-   *       for trusted certificates, this function could return immediately
-   *       after a handshake with no errors.
-   *
-   * TODO: KDE Connect uses TLS/SNI to communicate the expected device ID, but
-   *       but GnuTLS refuses server names that are not valid hostnames.
    */
   backend = g_tls_backend_get_default ();
   if (is_client)
     {
+      g_autoptr (GSocketConnectable) server_identity = NULL;
+
+      server_identity = valent_lan_create_server_identity (device_id);
       ret = g_initable_new (g_tls_backend_get_client_connection_type (backend),
                             cancellable,
                             error,
                             "base-io-stream",  connection,
                             "certificate",     certificate,
-                            // TODO: see note above about TLS/SNI
-                            "server-identity", NULL,
+                            "server-identity", server_identity,
                             NULL);
     }
   else
@@ -201,10 +232,26 @@ valent_lan_connection_handshake (GSocketConnection  *connection,
   if (!g_tls_connection_handshake (G_TLS_CONNECTION (ret), cancellable, error))
     return NULL;
 
-  if (!valent_lan_verify_peer_certificate (G_TLS_CONNECTION (ret), trusted, error))
+  if (!valent_lan_verify_peer_certificate (G_TLS_CONNECTION (ret), trusted, device_id, error))
     return NULL;
 
   return g_steal_pointer (&ret);
+}
+
+typedef struct
+{
+  GTlsCertificate *trusted;
+  char            *device_id;
+} HandshakeTaskData;
+
+static void
+handshake_task_data_free (gpointer data)
+{
+  HandshakeTaskData *task_data = data;
+
+  g_clear_object (&task_data->trusted);
+  g_clear_pointer (&task_data->device_id, g_free);
+  g_free (task_data);
 }
 
 static void
@@ -213,11 +260,14 @@ g_tls_connection_handshake_cb (GTlsConnection *connection,
                                gpointer        user_data)
 {
   g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
-  GTlsCertificate *trusted = g_task_get_task_data (task);
+  HandshakeTaskData *task_data = g_task_get_task_data (task);
   GError *error = NULL;
 
   if (!g_tls_connection_handshake_finish (connection, result, &error) ||
-      !valent_lan_verify_peer_certificate (connection, trusted, &error))
+      !valent_lan_verify_peer_certificate (connection,
+                                           task_data->trusted,
+                                           task_data->device_id,
+                                           &error))
     {
       g_task_return_error (task, g_steal_pointer (&error));
       return;
@@ -252,6 +302,7 @@ void
 valent_lan_connection_handshake_async (GSocketConnection   *connection,
                                        GTlsCertificate     *certificate,
                                        GTlsCertificate     *trusted,
+                                       const char          *device_id,
                                        gboolean             is_client,
                                        GCancellable        *cancellable,
                                        GAsyncReadyCallback  callback,
@@ -260,6 +311,7 @@ valent_lan_connection_handshake_async (GSocketConnection   *connection,
   GTlsBackend *backend;
   g_autoptr (GTask) task = NULL;
   g_autoptr (GTlsConnection) ret = NULL;
+  HandshakeTaskData *task_data = NULL;
   GError *error = NULL;
 
   g_assert (G_IS_SOCKET_CONNECTION (connection));
@@ -267,10 +319,14 @@ valent_lan_connection_handshake_async (GSocketConnection   *connection,
   g_assert (trusted == NULL || G_IS_TLS_CERTIFICATE (trusted));
   g_assert (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
 
+  task_data = g_new0 (HandshakeTaskData, 1);
+  if (trusted != NULL)
+    task_data->trusted = g_object_ref (trusted);
+  task_data->device_id = g_strdup (device_id);
+
   task = g_task_new (connection, cancellable, callback, user_data);
   g_task_set_source_tag (task, valent_lan_connection_handshake_async);
-  if (trusted != NULL)
-    g_task_set_task_data (task, g_object_ref (trusted), g_object_unref);
+  g_task_set_task_data (task, task_data, handshake_task_data_free);
 
   g_socket_set_keepalive (g_socket_connection_get_socket (connection), TRUE);
 
@@ -281,24 +337,19 @@ valent_lan_connection_handshake_async (GSocketConnection   *connection,
    *       When negotiating an auxiliary connection, a KDE Connect device
    *       acts as the TLS server when accepting TCP connections,
    *       and the TLS client when opening TCP connections.
-   *
-   * TODO: If a database returned by [ctor@Gio.TlsFileDatabase.new] were used
-   *       for trusted certificates, this function could return immediately
-   *       after a handshake with no errors.
-   *
-   * TODO: KDE Connect uses TLS/SNI to communicate the expected device ID, but
-   *       but GnuTLS refuses server names that are not valid hostnames.
    */
   backend = g_tls_backend_get_default ();
   if (is_client)
     {
+      g_autoptr (GSocketConnectable) server_identity = NULL;
+
+      server_identity = valent_lan_create_server_identity (device_id);
       ret = g_initable_new (g_tls_backend_get_client_connection_type (backend),
                             cancellable,
                             &error,
                             "base-io-stream",  connection,
                             "certificate",     certificate,
-                            // TODO: see note above about TLS/SNI
-                            "server-identity", NULL,
+                            "server-identity", server_identity,
                             NULL);
     }
   else
@@ -372,6 +423,7 @@ DexFuture *
 valent_lan_connection_handshake_future (GSocketConnection *connection,
                                         GTlsCertificate   *certificate,
                                         GTlsCertificate   *trusted,
+                                        const char        *device_id,
                                         gboolean           is_client,
                                         GCancellable      *cancellable)
 {
@@ -385,6 +437,7 @@ valent_lan_connection_handshake_future (GSocketConnection *connection,
   valent_lan_connection_handshake_async (connection,
                                          certificate,
                                          trusted,
+                                         device_id,
                                          is_client,
                                          cancellable,
                                          (GAsyncReadyCallback)valent_lan_connection_handshake_cb,

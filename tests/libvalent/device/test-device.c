@@ -333,6 +333,50 @@ test_device_pairing (DeviceFixture *fixture,
 }
 
 static void
+test_device_certificate_pinning (DeviceFixture *fixture,
+                                 gconstpointer  user_data)
+{
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
+  JsonNode *identity = json_object_get_member (json_node_get_object (fixture->packets),
+                                               "identity");
+  JsonNode *peer_identity = json_object_get_member (json_node_get_object (fixture->packets),
+                                                    "peer-identity");
+  g_autoptr (ValentChannel) forged_channel = NULL;
+  g_autoptr (ValentChannel) forged_endpoint = NULL;
+  const GError *error = NULL;
+
+  valent_device_add_channel (fixture->device, fixture->channel);
+  device_fixture_set_paired (fixture, TRUE);
+  g_assert_true (valent_device_get_paired (fixture->device));
+
+  valent_object_destroy (VALENT_OBJECT (fixture->channel));
+  g_assert_false (valent_device_get_connected (fixture->device));
+
+  /* A channel with a different peer certificate must be rejected when paired */
+  valent_test_channel_pair (identity,
+                            peer_identity,
+                            &forged_channel,
+                            &forged_endpoint);
+  g_test_expect_message ("valent-device",
+                         G_LOG_LEVEL_WARNING,
+                         "*failed verification (G_TLS_CERTIFICATE_UNKNOWN_CA)*");
+  valent_device_add_channel (fixture->device, forged_channel);
+  g_test_assert_expected_messages ();
+
+  g_assert_false (valent_device_get_connected (fixture->device));
+  error = valent_device_get_error (fixture->device);
+  g_assert_nonnull (error);
+  g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+
+  /* Unpairing clears the pinned certificate and error state */
+  g_action_group_activate_action (actions, "unpair", NULL);
+  g_assert_false (valent_device_get_paired (fixture->device));
+  g_assert_null (valent_device_get_error (fixture->device));
+
+  valent_channel_close (forged_endpoint, NULL, NULL);
+}
+
+static void
 test_device_verification_key (DeviceFixture *fixture,
                               gconstpointer  user_data)
 {
@@ -787,6 +831,12 @@ main (int   argc,
               DeviceFixture, NULL,
               device_fixture_set_up,
               test_device_pairing,
+              device_fixture_tear_down);
+
+  g_test_add ("/libvalent/device/device/certificate-pinning",
+              DeviceFixture, NULL,
+              device_fixture_set_up,
+              test_device_certificate_pinning,
               device_fixture_tear_down);
 
   g_test_add ("/libvalent/device/device/verification-key",

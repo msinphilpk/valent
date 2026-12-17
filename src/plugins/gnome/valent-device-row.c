@@ -234,7 +234,12 @@ valent_device_row_sync (ValentDeviceRow *self)
   if ((state & VALENT_DEVICE_STATE_CONNECTED) == 0 &&
       valent_device_get_error (self->device) != NULL)
     {
-      gtk_label_set_label (self->device_status, _("Certificate Expired"));
+      const GError *error = valent_device_get_error (self->device);
+      gboolean expired = strstr (error->message, "G_TLS_CERTIFICATE_EXPIRED") != NULL ||
+                         strstr (error->message, "G_TLS_CERTIFICATE_NOT_ACTIVATED") != NULL;
+
+      gtk_label_set_label (self->device_status,
+                           expired ? _("Certificate Expired") : _("Certificate Mismatch"));
       gtk_widget_remove_css_class (GTK_WIDGET (self->device_status), "dim-label");
       gtk_widget_add_css_class (GTK_WIDGET (self->device_status), "warning");
     }

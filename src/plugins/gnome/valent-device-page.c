@@ -80,22 +80,38 @@ on_state_changed (ValentDevice     *device,
         {
           g_autofree char *description = NULL;
           const char *name = valent_device_get_name (self->device);
+          const char *title = NULL;
+          gboolean expired = FALSE;
 
-          if (paired)
+          expired = strstr (error->message, "G_TLS_CERTIFICATE_EXPIRED") != NULL ||
+                    strstr (error->message, "G_TLS_CERTIFICATE_NOT_ACTIVATED") != NULL;
+
+          if (expired)
             {
-              description = g_strdup_printf (_("The TLS certificate for “%s” has expired. "
-                                               "Unpair this device and pair again to refresh its certificate."),
-                                             name != NULL ? name : valent_device_get_id (self->device));
+              title = _("Certificate Expired");
+              if (paired)
+                {
+                  description = g_strdup_printf (_("The TLS certificate for “%s” has expired. "
+                                                   "Unpair this device and pair again to refresh its certificate."),
+                                                 name != NULL ? name : valent_device_get_id (self->device));
+                }
+              else
+                {
+                  description = g_strdup_printf (_("The TLS certificate presented by “%s” has expired. "
+                                                   "Renew the certificate on that device before pairing."),
+                                                 name != NULL ? name : valent_device_get_id (self->device));
+                }
             }
           else
             {
-              description = g_strdup_printf (_("The TLS certificate presented by “%s” has expired. "
-                                               "Renew the certificate on that device before pairing."),
+              title = _("Certificate Mismatch");
+              description = g_strdup_printf (_("The TLS certificate for “%s” does not match the paired certificate. "
+                                               "Unpair this device and pair again to trust the new certificate."),
                                              name != NULL ? name : valent_device_get_id (self->device));
             }
 
           adw_status_page_set_icon_name (self->disconnected_page, "dialog-warning-symbolic");
-          adw_status_page_set_title (self->disconnected_page, _("Certificate Expired"));
+          adw_status_page_set_title (self->disconnected_page, title);
           adw_status_page_set_description (self->disconnected_page, description);
           gtk_widget_set_visible (self->disconnected_unpair, paired);
         }

@@ -364,6 +364,7 @@ handshake_fiber (gpointer user_data)
   connection = dex_await_object (valent_lan_connection_handshake_future (G_SOCKET_CONNECTION (data->connection),
                                                                          certificate,
                                                                          NULL, /* trusted */
+                                                                         device_id,
                                                                          is_incoming,
                                                                          cancellable),
                                  &error);
