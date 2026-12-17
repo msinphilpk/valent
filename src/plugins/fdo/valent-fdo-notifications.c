@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+#include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <valent.h>
 
@@ -22,7 +23,6 @@ struct _ValentFdoNotifications
   GHashTable                 *active;
   GHashTable                 *pending;
   GDBusConnection            *monitor;
-  unsigned int                monitor_id;
   char                       *name_owner;
   unsigned int                name_owner_id;
   unsigned int                filter_id;
@@ -71,6 +71,7 @@ _g_icon_new_for_variant (GVariant *image_data)
   g_autoptr (GBytes) texture = NULL;
   g_autoptr (GBytes) encoded = NULL;
   g_autoptr (GError) error = NULL;
+  size_t required_size;
 
   g_variant_get (image_data, "(iiibii@ay)",
                  &width,
@@ -80,6 +81,24 @@ _g_icon_new_for_variant (GVariant *image_data)
                  &bits_per_sample,
                  &n_channels,
                  &data_variant);
+
+  if (width <= 0 || height <= 0 || rowstride <= 0 ||
+      bits_per_sample != 8 || n_channels != (has_alpha ? 4 : 3))
+    {
+      g_debug ("%s(): Unsupported image-data format (%dx%d, stride=%d, bps=%d, channels=%d)",
+               G_STRFUNC, width, height, rowstride, bits_per_sample, n_channels);
+      return NULL;
+    }
+
+  required_size = (size_t)rowstride * (size_t)(height - 1) +
+                  (size_t)width * (size_t)n_channels;
+  if (g_variant_get_size (data_variant) < required_size)
+    {
+      g_debug ("%s(): Truncated image-data buffer (%" G_GSIZE_FORMAT " < %" G_GSIZE_FORMAT ")",
+               G_STRFUNC, g_variant_get_size (data_variant), required_size);
+      return NULL;
+    }
+
   texture = g_bytes_new (g_variant_get_data (data_variant),
                          g_variant_get_size (data_variant));
 
@@ -120,6 +139,91 @@ _g_icon_new_for_variant (GVariant *image_data)
 #endif /* HAVE_GLYCIN */
 }
 
+static char *
+_pending_key (const char *peer,
+              uint32_t    serial)
+{
+  return g_strdup_printf ("%s:%u", peer != NULL ? peer : "", serial);
+}
+
+static gboolean
+_is_own_notification (GVariant *hints)
+{
+  GApplication *app = NULL;
+  const char *app_id = NULL;
+  const char *desktop_entry = NULL;
+  g_autofree char *stripped = NULL;
+
+  if (!g_variant_lookup (hints, "desktop-entry", "&s", &desktop_entry) ||
+      *desktop_entry == '\0')
+    return FALSE;
+
+  if (g_str_has_suffix (desktop_entry, ".desktop"))
+    {
+      stripped = g_strndup (desktop_entry,
+                            strlen (desktop_entry) - strlen (".desktop"));
+      desktop_entry = stripped;
+    }
+
+  if (g_str_equal (desktop_entry, APPLICATION_ID))
+    return TRUE;
+
+  app = g_application_get_default ();
+  app_id = app != NULL ? g_application_get_application_id (app) : NULL;
+
+  return app_id != NULL && g_str_equal (desktop_entry, app_id);
+}
+
+static char *
+_resolve_app_name (const char *app_name,
+                   GVariant   *hints)
+{
+  const char *desktop_entry = NULL;
+  g_autofree char *desktop_id = NULL;
+  g_autoptr (GDesktopAppInfo) desktop_info = NULL;
+
+  if (app_name != NULL && *app_name != '\0')
+    return g_strdup (app_name);
+
+  if (!g_variant_lookup (hints, "desktop-entry", "&s", &desktop_entry) ||
+      *desktop_entry == '\0')
+    return NULL;
+
+  desktop_id = g_str_has_suffix (desktop_entry, ".desktop")
+    ? g_strdup (desktop_entry)
+    : g_strdup_printf ("%s.desktop", desktop_entry);
+  desktop_info = g_desktop_app_info_new (desktop_id);
+  if (desktop_info != NULL)
+    {
+      const char *display_name = g_app_info_get_display_name (G_APP_INFO (desktop_info));
+
+      if (display_name != NULL && *display_name != '\0')
+        return g_strdup (display_name);
+    }
+
+  return g_strdup (desktop_entry);
+}
+
+static void
+_prune_stale_pending (GHashTable *pending,
+                      int64_t     now_ms)
+{
+  GHashTableIter iter;
+  gpointer key, value;
+
+  if (g_hash_table_size (pending) <= 64)
+    return;
+
+  g_hash_table_iter_init (&iter, pending);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      ValentNotification *item = VALENT_NOTIFICATION (value);
+
+      if (now_ms - valent_notification_get_time (item) > 60000)
+        g_hash_table_iter_remove (&iter);
+    }
+}
+
 static gboolean
 valent_fdo_notifications_notify_main (gpointer data)
 {
@@ -140,12 +244,22 @@ valent_fdo_notifications_notify_main (gpointer data)
   const char *image_path;
   g_autoptr (GIcon) icon = NULL;
   unsigned char urgency;
+  g_autofree char *resolved_app = NULL;
   g_autofree char *id_str = NULL;
+  const char *sender;
   uint32_t serial;
+  int64_t now_ms;
 
   g_assert (VALENT_IS_MAIN_THREAD ());
 
   parameters = g_dbus_message_get_body (message);
+  if (parameters == NULL ||
+      !g_variant_is_of_type (parameters, G_VARIANT_TYPE ("(susssasa{sv}i)")))
+    {
+      g_task_return_boolean (task, TRUE);
+      return G_SOURCE_REMOVE;
+    }
+
   g_variant_get (parameters, "(&su&s&s&s@as@a{sv}i)",
                  &app_name,
                  &replaces_id,
@@ -156,14 +270,24 @@ valent_fdo_notifications_notify_main (gpointer data)
                  &hints,
                  &expire_timeout);
 
+  /* Ignore notifications sent by Valent itself to prevent echo loops
+   */
+  if (_is_own_notification (hints))
+    {
+      g_task_return_boolean (task, TRUE);
+      return G_SOURCE_REMOVE;
+    }
+
   /* The notification ID hasn't been received yet,
    * so use `replaces_id` for the new notification
    */
   id_str = g_strdup_printf ("%u", replaces_id);
+  resolved_app = _resolve_app_name (app_name, hints);
+  now_ms = valent_timestamp_ms ();
 
   notification = valent_notification_new (NULL);
   valent_notification_set_id (notification, id_str);
-  valent_notification_set_application (notification, app_name);
+  valent_notification_set_application (notification, resolved_app);
   valent_notification_set_title (notification, summary);
   valent_notification_set_body (notification, body);
 
@@ -176,8 +300,8 @@ valent_fdo_notifications_notify_main (gpointer data)
       icon = _g_icon_new_for_variant (image_data);
       valent_notification_set_icon (notification, icon);
     }
-  else if (g_variant_lookup (hints, "image-path", "&s", &image_path) ||
-           g_variant_lookup (hints, "image_path", "&s", &image_path))
+  else if ((g_variant_lookup (hints, "image-path", "&s", &image_path) && *image_path != '\0') ||
+           (g_variant_lookup (hints, "image_path", "&s", &image_path) && *image_path != '\0'))
     {
       icon = g_icon_new_for_string (image_path, NULL);
       valent_notification_set_icon (notification, icon);
@@ -200,13 +324,15 @@ valent_fdo_notifications_notify_main (gpointer data)
   else
     valent_notification_set_priority (notification, G_NOTIFICATION_PRIORITY_NORMAL);
 
-  valent_notification_set_time (notification, valent_timestamp_ms ());
+  valent_notification_set_time (notification, now_ms);
 
-  /* Wait for the reply to get the correct notification ID
+  /* Wait for the reply matching (caller, serial) to get the notification ID
    */
+  _prune_stale_pending (self->pending, now_ms);
+  sender = g_dbus_message_get_sender (message);
   serial = g_dbus_message_get_serial (message);
   g_hash_table_replace (self->pending,
-                        GUINT_TO_POINTER (serial),
+                        _pending_key (sender, serial),
                         g_object_ref (notification));
   g_task_return_boolean (task, TRUE);
 
@@ -221,17 +347,23 @@ valent_fdo_notifications_notify_return_main (gpointer data)
   ValentNotificationsAdapter *adapter = g_task_get_source_object (task);
   GDBusMessage *message = g_task_get_task_data (task);
   g_autoptr (ValentNotification) notification = NULL;
+  g_autoptr (ValentNotification) replaced = NULL;
+  const char *destination;
   uint32_t reply_serial;
+  g_autofree char *pending_key = NULL;
+  g_autofree char *stolen_key = NULL;
   GVariant *body = NULL;
   uint32_t id;
   g_autofree char *id_str = NULL;
 
   g_assert (VALENT_IS_MAIN_THREAD ());
 
+  destination = g_dbus_message_get_destination (message);
   reply_serial = g_dbus_message_get_reply_serial (message);
+  pending_key = _pending_key (destination, reply_serial);
   if (!g_hash_table_steal_extended (self->pending,
-                                    GUINT_TO_POINTER (reply_serial),
-                                    NULL,
+                                    pending_key,
+                                    (void **)&stolen_key,
                                     (void **)&notification))
     {
       g_task_return_boolean (task, TRUE);
@@ -239,9 +371,23 @@ valent_fdo_notifications_notify_return_main (gpointer data)
     }
 
   body = g_dbus_message_get_body (message);
+  if (body == NULL || !g_variant_is_of_type (body, G_VARIANT_TYPE ("(u)")))
+    {
+      g_task_return_boolean (task, TRUE);
+      return G_SOURCE_REMOVE;
+    }
+
   g_variant_get (body, "(u)", &id);
   id_str = g_strdup_printf ("%u", id);
   valent_notification_set_id (notification, id_str);
+
+  if (g_hash_table_steal_extended (self->active,
+                                   id_str,
+                                   NULL,
+                                   (void **)&replaced))
+    {
+      valent_notifications_adapter_notification_removed (adapter, replaced);
+    }
 
   g_hash_table_replace (self->active,
                         (char *)valent_notification_get_id (notification),
@@ -268,6 +414,12 @@ valent_fdo_notifications_notification_closed_main (gpointer data)
   g_assert (VALENT_IS_MAIN_THREAD ());
 
   body = g_dbus_message_get_body (message);
+  if (body == NULL || !g_variant_is_of_type (body, G_VARIANT_TYPE ("(uu)")))
+    {
+      g_task_return_boolean (task, TRUE);
+      return G_SOURCE_REMOVE;
+    }
+
   g_variant_get (body, "(uu)", &id, &reason);
   id_str = g_strdup_printf ("%u", id);
 
@@ -299,17 +451,20 @@ valent_fdo_notifications_filter (GDBusConnection *connection,
   message_type = g_dbus_message_get_message_type (message);
   if (message_type == G_DBUS_MESSAGE_TYPE_METHOD_CALL)
     {
+      const char *interface;
       const char *member;
 
+      interface = g_dbus_message_get_interface (message);
       member = g_dbus_message_get_member (message);
-      if (g_strcmp0 (member, "Notify") == 0)
+      if (g_strcmp0 (interface, "org.freedesktop.Notifications") == 0 &&
+          g_strcmp0 (member, "Notify") == 0)
         {
           const char *destination;
 
           valent_object_lock (VALENT_OBJECT (self));
           destination = g_dbus_message_get_destination (message);
           if (g_strcmp0 (destination, "org.freedesktop.Notifications") == 0 ||
-              g_strcmp0 (destination, self->name_owner) == 0)
+              (self->name_owner != NULL && g_strcmp0 (destination, self->name_owner) == 0))
             {
               dispatch_func = valent_fdo_notifications_notify_main;
             }
@@ -328,9 +483,14 @@ valent_fdo_notifications_filter (GDBusConnection *connection,
         {
           const char *sender = NULL;
 
+          /* Allow replies through when name_owner is unset (e.g. D-Bus
+           * activation before NameOwnerChanged arrives); notify_return_main()
+           * matches against (destination, reply_serial) in self->pending.
+           */
           valent_object_lock (VALENT_OBJECT (self));
           sender = g_dbus_message_get_sender (message);
-          if (g_strcmp0 (sender, "org.freedesktop.Notifications") == 0 ||
+          if (self->name_owner == NULL ||
+              g_strcmp0 (sender, "org.freedesktop.Notifications") == 0 ||
               g_strcmp0 (sender, self->name_owner) == 0)
             {
               dispatch_func = valent_fdo_notifications_notify_return_main;
@@ -340,24 +500,18 @@ valent_fdo_notifications_filter (GDBusConnection *connection,
     }
   else if (message_type == G_DBUS_MESSAGE_TYPE_SIGNAL)
     {
+      const char *interface;
       const char *member;
 
       /* NOTE: If a proxy daemon is running (i.e. GNOME Shell),
        *       NotificationClosed is not re-emitted by the name owner
        */
+      interface = g_dbus_message_get_interface (message);
       member = g_dbus_message_get_member (message);
-      if (g_strcmp0 (member, "NotificationClosed") == 0)
+      if (g_strcmp0 (interface, "org.freedesktop.Notifications") == 0 &&
+          g_strcmp0 (member, "NotificationClosed") == 0)
         {
-          g_autoptr (GTask) task = NULL;
-
-          task = g_task_new (self, NULL, NULL, NULL);
-          g_task_set_source_tag (task, valent_fdo_notifications_notification_closed_main);
-          g_task_set_task_data (task, g_object_ref (message), g_object_unref);
-
-          g_idle_add_full (g_task_get_priority (task),
-                           valent_fdo_notifications_notification_closed_main,
-                           g_object_ref (task),
-                           g_object_unref);
+          dispatch_func = valent_fdo_notifications_notification_closed_main;
         }
     }
 
@@ -394,15 +548,6 @@ on_name_appeared (GDBusConnection *connection,
   g_set_str (&self->name_owner, name_owner);
   valent_object_unlock (VALENT_OBJECT (self));
 
-  if (self->filter_id == 0)
-    {
-      self->filter_id =
-        g_dbus_connection_add_filter (self->monitor,
-                                      valent_fdo_notifications_filter,
-                                      g_object_ref (self),
-                                      g_object_unref);
-    }
-
   valent_extension_plugin_state_changed (VALENT_EXTENSION (self),
                                          VALENT_PLUGIN_STATE_ACTIVE,
                                          NULL);
@@ -418,12 +563,6 @@ on_name_vanished (GDBusConnection *connection,
   valent_object_lock (VALENT_OBJECT (self));
   g_clear_pointer (&self->name_owner, g_free);
   valent_object_unlock (VALENT_OBJECT (self));
-
-  if (self->filter_id > 0)
-    {
-      g_dbus_connection_remove_filter (self->monitor, self->filter_id);
-      self->filter_id = 0;
-    }
 
   valent_extension_plugin_state_changed (VALENT_EXTENSION (self),
                                          VALENT_PLUGIN_STATE_INACTIVE,
@@ -451,6 +590,15 @@ become_monitor_cb (GDBusConnection *connection,
       g_task_return_error (task, g_steal_pointer (&error));
       return;
     }
+
+  /* Attach the filter immediately so D-Bus-activated daemons (e.g.
+   * xfce4-notifyd) do not miss Notify calls before NameOwnerChanged arrives.
+   */
+  self->filter_id =
+    g_dbus_connection_add_filter (self->monitor,
+                                  valent_fdo_notifications_filter,
+                                  g_object_ref (self),
+                                  g_object_unref);
 
   self->name_owner_id = g_bus_watch_name (G_BUS_TYPE_SESSION,
                                           "org.freedesktop.Notifications",
@@ -572,13 +720,11 @@ valent_fdo_notifications_destroy (ValentObject *object)
       valent_object_unlock (VALENT_OBJECT (self));
     }
 
-  if (self->monitor_id != 0)
+  if (self->monitor != NULL)
     {
-      g_dbus_connection_unregister_object (self->monitor, self->monitor_id);
-      self->monitor_id = 0;
+      g_dbus_connection_close (self->monitor, NULL, NULL, NULL);
+      g_clear_object (&self->monitor);
     }
-
-  g_clear_object (&self->monitor);
 
   VALENT_OBJECT_CLASS (valent_fdo_notifications_parent_class)->destroy (object);
 }
@@ -615,9 +761,9 @@ valent_fdo_notifications_init (ValentFdoNotifications *self)
                                         g_str_equal,
                                         NULL,
                                         g_object_unref);
-  self->pending = g_hash_table_new_full (NULL,
-                                         NULL,
-                                         NULL,
+  self->pending = g_hash_table_new_full (g_str_hash,
+                                         g_str_equal,
+                                         g_free,
                                          g_object_unref);
 }
 

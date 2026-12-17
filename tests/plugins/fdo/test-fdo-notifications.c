@@ -282,6 +282,183 @@ test_fdo_notifications_source (FdoNotificationsFixture *fixture,
     }
 #endif /* HAVE_GLYCIN */
 
+  VALENT_TEST_CHECK ("Adapter replaces notifications cleanly");
+  {
+    g_autoptr (GVariant) first_id = NULL;
+    g_autoptr (GVariant) second_id = NULL;
+    uint32_t first_num = 0;
+    uint32_t second_num = 0;
+
+    send_notification (fixture, FALSE, &first_id);
+    valent_test_await_pointer (&first_id);
+    valent_test_await_pointer (&notification);
+    g_variant_get (first_id, "(u)", &first_num);
+    g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (adapter)), ==, 1);
+
+    {
+      GVariantBuilder actions_builder;
+      GVariantBuilder hints_builder;
+
+      g_variant_builder_init (&actions_builder, G_VARIANT_TYPE_STRING_ARRAY);
+      g_variant_builder_init (&hints_builder, G_VARIANT_TYPE_VARDICT);
+      g_variant_builder_add (&hints_builder, "{sv}", "image-path", g_variant_new_string (""));
+
+      g_dbus_connection_call (fixture->connection,
+                              "org.freedesktop.Notifications",
+                              "/org/freedesktop/Notifications",
+                              "org.freedesktop.Notifications",
+                              "Notify",
+                              g_variant_new ("(susssasa{sv}i)",
+                                             "",
+                                             first_num,
+                                             "dialog-information-symbolic",
+                                             "Updated Title",
+                                             "Updated Body",
+                                             &actions_builder,
+                                             &hints_builder,
+                                             -1),
+                              NULL,
+                              G_DBUS_CALL_FLAGS_NONE,
+                              -1,
+                              NULL,
+                              (GAsyncReadyCallback)send_notification_cb,
+                              &second_id);
+    }
+    valent_test_await_pointer (&second_id);
+    g_variant_get (second_id, "(u)", &second_num);
+    g_assert_cmpuint (second_num, ==, first_num);
+
+    while (g_strcmp0 (valent_notification_get_title (notification), "Updated Title") != 0)
+      g_main_context_iteration (NULL, TRUE);
+
+    g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (adapter)), ==, 1);
+    g_assert_true (g_icon_equal (valent_notification_get_icon (notification), cmp_icon));
+    g_assert_null (valent_notification_get_application (notification));
+
+    close_notification (fixture, second_id);
+    valent_test_await_nullptr (&notification);
+    g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (adapter)), ==, 0);
+  }
+
+  VALENT_TEST_CHECK ("Adapter ignores Valent's own notifications");
+  {
+    GVariantBuilder actions_builder;
+    GVariantBuilder hints_builder;
+    g_autoptr (GVariant) own_id = NULL;
+    g_autoptr (GVariant) sentinel_id = NULL;
+
+    g_variant_builder_init (&actions_builder, G_VARIANT_TYPE_STRING_ARRAY);
+    g_variant_builder_init (&hints_builder, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add (&hints_builder, "{sv}",
+                           "desktop-entry", g_variant_new_string (APPLICATION_ID));
+
+    g_dbus_connection_call (fixture->connection,
+                            "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications",
+                            "org.freedesktop.Notifications",
+                            "Notify",
+                            g_variant_new ("(susssasa{sv}i)",
+                                           "Valent",
+                                           0,
+                                           "",
+                                           "Own Title",
+                                           "Own Body",
+                                           &actions_builder,
+                                           &hints_builder,
+                                           -1),
+                            NULL,
+                            G_DBUS_CALL_FLAGS_NONE,
+                            -1,
+                            NULL,
+                            (GAsyncReadyCallback)send_notification_cb,
+                            &own_id);
+    valent_test_await_pointer (&own_id);
+
+    /* Send a non-Valent notification afterwards to flush the monitor idle queue */
+    send_notification (fixture, FALSE, &sentinel_id);
+    valent_test_await_pointer (&sentinel_id);
+    valent_test_await_pointer (&notification);
+
+    g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (adapter)), ==, 1);
+    g_assert_cmpstr (valent_notification_get_title (notification), ==, "Test Title");
+
+    close_notification (fixture, sentinel_id);
+    valent_test_await_nullptr (&notification);
+  }
+
+  VALENT_TEST_CHECK ("Adapter distinguishes concurrent callers with matching serials");
+  {
+    g_autofree char *address = NULL;
+    g_autoptr (GDBusConnection) second_conn = NULL;
+    g_autoptr (GError) error = NULL;
+    g_autoptr (GVariant) id1 = NULL;
+    g_autoptr (GVariant) id2 = NULL;
+    GVariantBuilder actions1, hints1, actions2, hints2;
+
+    address = g_dbus_address_get_for_bus_sync (G_BUS_TYPE_SESSION, NULL, &error);
+    g_assert_no_error (error);
+
+    second_conn = g_dbus_connection_new_for_address_sync (address,
+                                                          G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                                          G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+                                                          NULL, NULL, &error);
+    g_assert_no_error (error);
+
+    g_variant_builder_init (&actions1, G_VARIANT_TYPE_STRING_ARRAY);
+    g_variant_builder_init (&hints1, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add (&hints1, "{sv}", "desktop-entry", g_variant_new_string ("example-app"));
+
+    g_variant_builder_init (&actions2, G_VARIANT_TYPE_STRING_ARRAY);
+    g_variant_builder_init (&hints2, G_VARIANT_TYPE_VARDICT);
+
+    g_dbus_connection_call (fixture->connection,
+                            "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications",
+                            "org.freedesktop.Notifications",
+                            "Notify",
+                            g_variant_new ("(susssasa{sv}i)",
+                                           "", 0, "", "Caller 1", "Body 1",
+                                           &actions1, &hints1, -1),
+                            NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                            (GAsyncReadyCallback)send_notification_cb, &id1);
+    g_dbus_connection_call (second_conn,
+                            "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications",
+                            "org.freedesktop.Notifications",
+                            "Notify",
+                            g_variant_new ("(susssasa{sv}i)",
+                                           "Caller2App", 0, "", "Caller 2", "Body 2",
+                                           &actions2, &hints2, -1),
+                            NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                            (GAsyncReadyCallback)send_notification_cb, &id2);
+
+    valent_test_await_pointer (&id1);
+    valent_test_await_pointer (&id2);
+
+    while (g_list_model_get_n_items (G_LIST_MODEL (adapter)) < 2)
+      g_main_context_iteration (NULL, TRUE);
+
+    {
+      g_autoptr (ValentNotification) n0 = g_list_model_get_item (G_LIST_MODEL (adapter), 0);
+      g_autoptr (ValentNotification) n1 = g_list_model_get_item (G_LIST_MODEL (adapter), 1);
+
+      g_assert_cmpstr (valent_notification_get_id (n0), !=, valent_notification_get_id (n1));
+      g_assert_true ((g_strcmp0 (valent_notification_get_title (n0), "Caller 1") == 0 &&
+                      g_strcmp0 (valent_notification_get_application (n0), "example-app") == 0 &&
+                      g_strcmp0 (valent_notification_get_title (n1), "Caller 2") == 0) ||
+                     (g_strcmp0 (valent_notification_get_title (n1), "Caller 1") == 0 &&
+                      g_strcmp0 (valent_notification_get_application (n1), "example-app") == 0 &&
+                      g_strcmp0 (valent_notification_get_title (n0), "Caller 2") == 0));
+    }
+
+    close_notification (fixture, id1);
+    close_notification (fixture, id2);
+    while (g_list_model_get_n_items (G_LIST_MODEL (adapter)) > 0)
+      g_main_context_iteration (NULL, TRUE);
+
+    g_dbus_connection_close_sync (second_conn, NULL, NULL);
+  }
+
   g_signal_handlers_disconnect_by_data (adapter, &notification);
 }
 
