@@ -5,11 +5,39 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-16. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-17. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-17 (session 7)
+
+* Verified and pushed Session 6 (`ab75f6ac`, `f3b91eb0`).
+* Addressed **MPRIS album art in Flatpak (`#652`)**:
+  * Added read-only filesystem permissions in
+    `build-aux/flatpak/io.github.msinphilpk.ValentMS.json` and
+    `build-aux/flatpak/io.github.msinphilpk.ValentMS.Devel.json` for `xdg-music`,
+    `xdg-cache/media-art`, `xdg-cache/thumbnails`, common native player art
+    caches (`amberol`, `clementine`, `elisa`, `lollypop`, `rhythmbox`, `spotify`,
+    `strawberry`, `vlc`), and corresponding Flatpak player cache paths.
+  * Updated `src/plugins/mpris/valent-mpris-plugin.c` to decode `data:` URI
+    album art (`base64` and URL-encoded) into the plugin cache for transfer,
+    cleanly clear completed transfer tracking by `requested-uri`, and fall back
+    to async `flatpak-spawn --host cat` when running inside Flatpak and a
+    native `file://` URI (e.g. host `/tmp`) is unreadable in the sandbox.
+  * Added regression coverage in `tests/plugins/mpris/test-mpris-plugin.c` for
+    `data:` URI album art transfer.
+* Audited **autostart without GNOME**:
+  * Changed `StartupNotify=true` to `StartupNotify=false` in
+    `data/io.github.msinphilpk.ValentMS-autostart.desktop.in.in` so
+    `--gapplication-service` does not leave a busy startup cursor on XFCE,
+    Cinnamon, and other XDG autostart consumers.
+  * Updated `src/plugins/xdp/valent-xdp-background.c` to publish the
+    background status immediately when started headless without an active window,
+    downgrade missing/unsupported `Background` portal backend errors to debug
+    logging (for wlroots/XFCE/Cinnamon), avoid casting `GAsyncResult` directly
+    to `GTask`, and avoid cancelling the disable-on-destroy portal call.
 
 ### 2026-12-16 (session 6)
 
@@ -151,17 +179,17 @@ the CI retried it once and reported it (fixed and removed in session 2).
 
 ### Next session, in order
 
-Phase 0, the `#624` / `#1087` Wayland clipboard adapter, the wlroots remote input
-adapter, and the `#431` StatusNotifierItem tray icon plugin are done (automated
-tests 73/73 green across CI, ASan, TSan, and Clang). Next up in **Phase 1, DE
-independence**:
+Phase 0 and all Phase 1 code items (`#624`/`#1087` Wayland clipboard, wlroots
+remote input, `#431` StatusNotifierItem tray icon, `#983` `fdo` notifications,
+`#652` MPRIS album art in Flatpak, and non-GNOME autostart) are implemented and
+tested. Next up:
 
-1. **Notifications (#983):** container verification against `xfce4-notifyd`,
-   `dunst`, `mako`, and `swaync` and `ValentFdoNotifications` fixes are done;
-   live KDE Plasma verification remains in [doc/manual-qa.md](doc/manual-qa.md).
-2. **MPRIS album art in Flatpak (#652)** and **autostart without GNOME**, plus
-   live-compositor QA (Wayland clipboard, Wayland remote input, and tray icon on
-   KDE Plasma / Sway / Hyprland / Niri / XFCE).
+1. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
+   [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
+   Flatpak MPRIS album art, and autostart across target DEs).
+2. **Start Phase 2 (Security and protocol hardening):** `#712` expired
+   certificates, certificate pinning and TLS SNI device-ID checks, scheduled
+   fuzzing (`-Dfuzz_tests=true`), and narrowing Flatpak permissions.
 
 Open decisions: whether to install `libvalent` privately (so native
 packages don't conflict with upstream), a distinct icon, and the version
@@ -313,9 +341,15 @@ Cinnamon, with no GNOME Shell extension required.
       fallbacks; verified in headless containers against `xfce4-notifyd`,
       `dunst`, `mako`, and `swaync` (live KDE Plasma and desktop-session QA
       remain in [doc/manual-qa.md](doc/manual-qa.md)).
-- [ ] **MPRIS album art in Flatpak (#652)**.
-- [ ] **Autostart without GNOME**: check the autostart `.desktop` and the
-      portal background permission on each DE.
+- [x] **MPRIS album art in Flatpak (#652)**: added `:ro` music/media-art/player
+      cache mounts to the Flatpak manifests, added `data:` URI caching/transfer
+      and Flatpak host-read fallback in `ValentMprisPlugin`, and added
+      `test-mpris-plugin` coverage for `data:` URI transfers.
+- [x] **Autostart without GNOME**: set `StartupNotify=false` in the XDG
+      autostart `.desktop` for `--gapplication-service`, and hardened
+      `ValentXdpBackground` to report headless background status and handle DEs
+      without a `Background` portal backend cleanly (live Flatpak/DE QA remains
+      in [doc/manual-qa.md](doc/manual-qa.md)).
 - [ ] A per-DE manual QA matrix (pairing, clipboard both ways, notifications
       both ways, share, input, media, SFTP mount, run command), run before each
       beta — tracked in [doc/manual-qa.md](doc/manual-qa.md).
