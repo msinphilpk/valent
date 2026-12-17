@@ -11,6 +11,28 @@ commits since 2026-03-15).
 
 ## Session log and next steps
 
+### 2026-12-17 (session 9)
+
+* Implemented **certificate pinning and TLS SNI device-ID checks** (Phase 2):
+  * Updated `valent_lan_connection_handshake*()` in
+    `src/plugins/lan/valent-lan-utils.c` / `.h` to accept the expected peer
+    `device_id`, set TLS SNI (`server-identity`) on client handshakes for
+    DNS-safe device IDs, reject `CN != expected_id` during the TLS handshake,
+    and enforce exact certificate pinning via `g_tls_certificate_is_same()` in
+    addition to `g_tls_certificate_verify()`.
+  * Passed the expected device ID from `ValentLanChannelService` and
+    `ValentLanChannel`.
+  * Enforced certificate pinning in `valent_device_add_channel()`
+    (`valent_device_verify_channel()` in `src/libvalent/device/valent-device.c`)
+    against the device's pinned `certificate.pem` when paired, and updated UI
+    notifications/status pages (`ValentDevicePage`, `ValentDeviceRow`) to
+    distinguish pinned certificate mismatches from expiration.
+  * Fixed `TEST_INCOMING_TLS_CERTIFICATE` / `TEST_OUTGOING_TLS_CERTIFICATE` in
+    `tests/plugins/lan/test-lan-plugin.c` to test real pinned certificate
+    mismatches with matching `CN`, and added
+    `/libvalent/device/device/certificate-pinning` in
+    `tests/libvalent/device/test-device.c`.
+
 ### 2026-12-17 (session 8)
 
 * Implemented **#712 (expired certificates)**:
@@ -201,13 +223,12 @@ the CI retried it once and reported it (fixed and removed in session 2).
 ### Next session, in order
 
 Phase 0, Phase 1 code items (`#624`/`#1087`, wlroots remote input, `#431`,
-`#983`, `#652`, non-GNOME autostart), and Phase 2 `#712` (expired certificates)
-are implemented and tested. Next up:
+`#983`, `#652`, non-GNOME autostart), and Phase 2 `#712` + certificate pinning /
+TLS SNI checks are implemented and tested. Next up:
 
-1. **Continue Phase 2 (Security and protocol hardening):** certificate pinning
-   and TLS SNI device-ID checks (`lan/valent-lan-utils.c`, `valent-device.c`),
-   scheduled fuzzing (`-Dfuzz_tests=true`), narrowing Flatpak permissions,
-   rate-limiting pairing/shares, and updating `SECURITY.md`.
+1. **Continue Phase 2 (Security and protocol hardening):** scheduled fuzzing
+   (`-Dfuzz_tests=true`) and identity/handshake packet fuzzers, narrowing Flatpak
+   permissions, rate-limiting pairing/shares, and updating `SECURITY.md`.
 2. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
    Flatpak MPRIS album art, and autostart across target DEs).
@@ -384,9 +405,12 @@ Exit criteria: the QA matrix passes on all target DEs.
       certificate via `ValentChannelService::channel-error` -> `ValentDevice:error`
       in `ValentDevicePage`, `ValentDeviceRow`, and `GNotification` (verified with
       `test-certificate` and `test-lan-plugin`). `[Claude review]`
-- [ ] Certificate pinning and TLS SNI device-ID checks
-      (`lan/valent-lan-utils.c:81-96,323-338`, `valent-device.c:654`).
-      `[Claude review]`
+- [x] Certificate pinning and TLS SNI device-ID checks
+      (`lan/valent-lan-utils.c`, `valent-device.c`): enforced exact certificate
+      pinning (`g_tls_certificate_is_same()`), expected `deviceId` / TLS SNI
+      checks in the LAN handshake, and channel verification in
+      `valent_device_add_channel()` (verified with `test-lan-plugin` and
+      `test-device`). `[Claude review]`
 - [ ] Turn on fuzzing (`-Dfuzz_tests=true`) in scheduled CI, and extend the
       packet schema fuzzers to identity/handshake parsing.
 - [ ] Narrow the Flatpak permissions. Drop `--socket=session-bus` in favour of
