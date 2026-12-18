@@ -299,7 +299,16 @@ test_device_pairing (DeviceFixture *fixture,
   endpoint_send_packet (fixture, pair_accept);
   g_assert_true (valent_device_get_paired (fixture->device));
 
-  VALENT_TEST_CHECK ("Device can reject a pair request");
+  VALENT_TEST_CHECK ("Device can accept a pair request");
+  device_fixture_set_paired (fixture, FALSE);
+  endpoint_send_packet (fixture, pair_request);
+  g_assert_false (valent_device_get_paired (fixture->device));
+
+  g_action_group_activate_action (actions, "pair", NULL);
+  endpoint_expect_packet_pair (fixture, TRUE);
+  g_assert_true (valent_device_get_paired (fixture->device));
+
+  VALENT_TEST_CHECK ("Device can reject a pair request and enforce cooldown");
   device_fixture_set_paired (fixture, FALSE);
   endpoint_send_packet (fixture, pair_request);
   g_assert_false (valent_device_get_paired (fixture->device));
@@ -308,13 +317,10 @@ test_device_pairing (DeviceFixture *fixture,
   endpoint_expect_packet_pair (fixture, FALSE);
   g_assert_false (valent_device_get_paired (fixture->device));
 
-  VALENT_TEST_CHECK ("Device can accept a pair request");
-  endpoint_send_packet (fixture, pair_request);
-  g_assert_false (valent_device_get_paired (fixture->device));
-
-  g_action_group_activate_action (actions, "pair", NULL);
-  endpoint_expect_packet_pair (fixture, TRUE);
-  g_assert_true (valent_device_get_paired (fixture->device));
+  /* Immediate follow-up request during rejection cooldown is ignored */
+  valent_channel_write_packet (fixture->endpoint, pair_request, NULL, NULL, NULL);
+  endpoint_expect_packet_pair (fixture, FALSE);
+  g_assert_cmpuint (valent_device_get_state (fixture->device) & VALENT_DEVICE_STATE_PAIR_INCOMING, ==, 0);
 
   if (g_test_subprocess ())
     {
@@ -330,6 +336,30 @@ test_device_pairing (DeviceFixture *fixture,
   g_action_group_activate_action (actions, "unpair", NULL);
   endpoint_expect_packet_pair (fixture, FALSE);
   g_assert_false (valent_device_get_paired (fixture->device));
+}
+
+static void
+test_device_pairing_rate_limit (DeviceFixture *fixture,
+                                gconstpointer  user_data)
+{
+  g_autoptr (JsonNode) pair_request = create_pair_packet (TRUE, TRUE);
+  g_autoptr (JsonNode) pair_cancel = create_pair_packet (FALSE, FALSE);
+
+  valent_device_add_channel (fixture->device, fixture->channel);
+
+  /* Repeated request/cancel cycles from peer trip the per-device rate limit */
+  for (unsigned int i = 0; i < 3; i++)
+    {
+      endpoint_send_packet (fixture, pair_request);
+      g_assert_cmpuint (valent_device_get_state (fixture->device) & VALENT_DEVICE_STATE_PAIR_INCOMING, !=, 0);
+
+      endpoint_send_packet (fixture, pair_cancel);
+      g_assert_cmpuint (valent_device_get_state (fixture->device) & VALENT_DEVICE_STATE_PAIR_INCOMING, ==, 0);
+    }
+
+  valent_channel_write_packet (fixture->endpoint, pair_request, NULL, NULL, NULL);
+  endpoint_expect_packet_pair (fixture, FALSE);
+  g_assert_cmpuint (valent_device_get_state (fixture->device) & VALENT_DEVICE_STATE_PAIR_INCOMING, ==, 0);
 }
 
 static void
@@ -806,6 +836,104 @@ test_device_validate_name (void)
     }
 }
 
+static void
+fuzz_device_send_json (DeviceFixture *fixture,
+                       const char    *json)
+{
+  g_autoptr (JsonParser) parser = NULL;
+  JsonNode *packet;
+
+  parser = json_parser_new ();
+  if (!json_parser_load_from_data (parser, json, -1, NULL))
+    return;
+
+  packet = json_parser_get_root (parser);
+  if (!VALENT_IS_PACKET (packet))
+    return;
+
+  valent_channel_write_packet (fixture->endpoint, packet, NULL, NULL, NULL);
+  valent_test_await_pending ();
+}
+
+static void
+test_device_fuzz (DeviceFixture *fixture,
+                  gconstpointer  user_data)
+{
+  static const char * const schemas[] = {
+    "/tests/kdeconnect.pair.json",
+    "/tests/kdeconnect.json",
+  };
+  g_auto (GStrv) identity_instances = NULL;
+  GLogLevelFlags old_fatal;
+
+  old_fatal = valent_test_fuzz_begin ();
+
+  /* Fuzz identity packet construction */
+  identity_instances = valent_test_schema_generate ("/tests/kdeconnect.identity.json");
+  if (identity_instances != NULL)
+    {
+      g_autoptr (JsonParser) parser = json_parser_new ();
+
+      for (size_t i = 0; identity_instances[i] != NULL; i++)
+        {
+          g_autoptr (ValentDevice) device = NULL;
+          JsonNode *packet;
+          const char *device_id = NULL;
+          const char *device_name = NULL;
+
+          if (!json_parser_load_from_data (parser, identity_instances[i], -1, NULL))
+            continue;
+
+          packet = json_parser_get_root (parser);
+          if (!VALENT_IS_PACKET (packet))
+            continue;
+
+          if (valent_packet_get_string (packet, "deviceId", &device_id))
+            valent_device_validate_id (device_id);
+
+          if (valent_packet_get_string (packet, "deviceName", &device_name))
+            valent_device_validate_name (device_name);
+
+          device = valent_device_new_full (NULL, packet);
+          if (device != NULL)
+            {
+              valent_object_destroy (VALENT_OBJECT (device));
+              g_clear_object (&device);
+            }
+        }
+    }
+
+  /* Fuzz packet handling while paired and unpaired */
+  valent_device_add_channel (fixture->device, fixture->channel);
+  device_fixture_set_paired (fixture, TRUE);
+  for (size_t s = 0; s < G_N_ELEMENTS (schemas); s++)
+    {
+      g_auto (GStrv) instances = NULL;
+
+      instances = valent_test_schema_generate (schemas[s]);
+      if (instances == NULL)
+        continue;
+
+      for (size_t i = 0; instances[i] != NULL; i++)
+        fuzz_device_send_json (fixture, instances[i]);
+    }
+
+  device_fixture_set_paired (fixture, FALSE);
+  for (size_t s = 0; s < G_N_ELEMENTS (schemas); s++)
+    {
+      g_auto (GStrv) instances = NULL;
+
+      instances = valent_test_schema_generate (schemas[s]);
+      if (instances == NULL)
+        continue;
+
+      for (size_t i = 0; instances[i] != NULL; i++)
+        fuzz_device_send_json (fixture, instances[i]);
+    }
+
+  valent_test_fuzz_end (old_fatal);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -831,6 +959,12 @@ main (int   argc,
               DeviceFixture, NULL,
               device_fixture_set_up,
               test_device_pairing,
+              device_fixture_tear_down);
+
+  g_test_add ("/libvalent/device/device/pairing-rate-limit",
+              DeviceFixture, NULL,
+              device_fixture_set_up,
+              test_device_pairing_rate_limit,
               device_fixture_tear_down);
 
   g_test_add ("/libvalent/device/device/certificate-pinning",
@@ -867,6 +1001,12 @@ main (int   argc,
               DeviceFixture, NULL,
               device_fixture_set_up,
               test_send_packet,
+              device_fixture_tear_down);
+
+  g_test_add ("/libvalent/device/device/fuzz",
+              DeviceFixture, NULL,
+              device_fixture_set_up,
+              test_device_fuzz,
               device_fixture_tear_down);
 
   g_test_add_func ("/libvalent/device/device-validate-id",

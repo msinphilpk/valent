@@ -15,17 +15,140 @@
 #include "valent-share-upload.h"
 
 
+#define SHARE_RATE_WINDOW_SEC     (10)
+#define SHARE_RATE_MAX_REQUESTS   (5)
+#define SHARE_MAX_PENDING         (5)
+#define SHARE_MAX_PENDING_BATCH   (100)
+#define SHARE_PENDING_TIMEOUT_SEC (60)
+
+typedef enum
+{
+  PENDING_SHARE_FILE,
+  PENDING_SHARE_FILE_OPEN,
+  PENDING_SHARE_URL,
+} PendingShareType;
+
+typedef struct
+{
+  ValentSharePlugin *plugin;
+  char              *id;
+  PendingShareType   type;
+  GPtrArray         *packets;
+  char              *url;
+  int64_t            number_of_files;
+  int64_t            total_payload_size;
+  gboolean           is_multi;
+  unsigned int       timeout_id;
+} PendingShareRequest;
+
 struct _ValentSharePlugin
 {
-  ValentDevicePlugin  parent_instance;
+  ValentDevicePlugin   parent_instance;
 
-  GHashTable         *transfers;
-  ValentTransfer     *upload;
-  ValentTransfer     *download;
+  GHashTable          *transfers;
+  GHashTable          *pending;
+  GQueue              *pending_order;
+  PendingShareRequest *pending_download;
+  ValentTransfer      *upload;
+  ValentTransfer      *download;
+  int64_t              rate_window_start;
+  unsigned int         rate_count;
 };
 
 G_DEFINE_FINAL_TYPE (ValentSharePlugin, valent_share_plugin, VALENT_TYPE_DEVICE_PLUGIN)
 
+static void
+pending_share_request_free (gpointer data)
+{
+  PendingShareRequest *req = data;
+
+  if (req->plugin != NULL && req->plugin->pending_download == req)
+    req->plugin->pending_download = NULL;
+
+  g_clear_handle_id (&req->timeout_id, g_source_remove);
+  g_clear_pointer (&req->packets, g_ptr_array_unref);
+  g_clear_pointer (&req->url, g_free);
+  g_clear_pointer (&req->id, g_free);
+  g_free (req);
+}
+
+static gboolean
+valent_share_plugin_check_rate_limit (ValentSharePlugin *self)
+{
+  int64_t now = g_get_monotonic_time ();
+
+  if (g_hash_table_size (self->pending) >= SHARE_MAX_PENDING)
+    return FALSE;
+
+  if (self->rate_window_start == 0 ||
+      (now - self->rate_window_start) > SHARE_RATE_WINDOW_SEC * G_USEC_PER_SEC)
+    {
+      self->rate_window_start = now;
+      self->rate_count = 0;
+    }
+
+  if (self->rate_count >= SHARE_RATE_MAX_REQUESTS)
+    return FALSE;
+
+  self->rate_count++;
+  return TRUE;
+}
+
+static void
+valent_share_plugin_clear_pending (ValentSharePlugin *self)
+{
+  GHashTableIter iter;
+  const char *id;
+
+  g_hash_table_iter_init (&iter, self->pending);
+  while (g_hash_table_iter_next (&iter, (void **)&id, NULL))
+    valent_device_plugin_hide_notification (VALENT_DEVICE_PLUGIN (self), id);
+
+  g_queue_clear (self->pending_order);
+  self->pending_download = NULL;
+  g_hash_table_remove_all (self->pending);
+}
+
+static gboolean
+pending_share_timeout_cb (gpointer user_data)
+{
+  PendingShareRequest *req = user_data;
+  ValentSharePlugin *self = req->plugin;
+  g_autofree char *id = g_strdup (req->id);
+
+  req->timeout_id = 0;
+  g_queue_remove (self->pending_order, req->id);
+  g_hash_table_remove (self->pending, id);
+  valent_device_plugin_hide_notification (VALENT_DEVICE_PLUGIN (self), id);
+
+  return G_SOURCE_REMOVE;
+}
+
+static PendingShareRequest *
+valent_share_plugin_steal_pending (ValentSharePlugin *self,
+                                   const char        *id)
+{
+  const char *target_id = id;
+  PendingShareRequest *req = NULL;
+
+  if (target_id == NULL || *target_id == '\0')
+    target_id = g_queue_peek_head (self->pending_order);
+
+  if (target_id == NULL)
+    return NULL;
+
+  req = g_hash_table_lookup (self->pending, target_id);
+  if (req == NULL)
+    return NULL;
+
+  g_queue_remove (self->pending_order, req->id);
+  g_hash_table_steal (self->pending, req->id);
+  if (self->pending_download == req)
+    self->pending_download = NULL;
+  g_clear_handle_id (&req->timeout_id, g_source_remove);
+
+  return req;
+}
 
 static GFile *
 valent_share_plugin_create_download_file (ValentSharePlugin *self,
@@ -34,9 +157,18 @@ valent_share_plugin_create_download_file (ValentSharePlugin *self,
 {
   GSettings *settings;
   g_autofree char *download_folder = NULL;
+  g_autofree char *basename = NULL;
 
   g_return_val_if_fail (VALENT_IS_SHARE_PLUGIN (self), NULL);
   g_return_val_if_fail (filename != NULL, NULL);
+
+  basename = g_path_get_basename (filename);
+  if (basename == NULL ||
+      *basename == '\0' ||
+      g_str_equal (basename, ".") ||
+      g_str_equal (basename, "..") ||
+      g_str_equal (basename, G_DIR_SEPARATOR_S))
+    g_set_str (&basename, "download");
 
   /* Check for a configured download directory, returning a fallback if
    * necessary, but don't save the fallback as though it were configured. */
@@ -61,7 +193,7 @@ valent_share_plugin_create_download_file (ValentSharePlugin *self,
                   g_strerror (error));
     }
 
-  return valent_get_user_file (download_folder, filename, unique);
+  return valent_get_user_file (download_folder, basename, unique);
 }
 
 /*
@@ -955,10 +1087,131 @@ share_view_action (GSimpleAction *action,
   g_app_info_launch_default_for_uri_async (uri, NULL, NULL, NULL, NULL);
 }
 
+static void
+valent_share_plugin_accept_file (ValentSharePlugin   *self,
+                                 PendingShareRequest *req)
+{
+  ValentDevice *device = valent_object_get_parent (VALENT_OBJECT (self));
+  g_autoptr (ValentTransfer) transfer = NULL;
+
+  if (req->type == PENDING_SHARE_FILE_OPEN)
+    {
+      JsonNode *packet = g_ptr_array_index (req->packets, 0);
+      const char *filename = NULL;
+      g_autoptr (GFile) file = NULL;
+
+      valent_packet_get_string (packet, "filename", &filename);
+      file = valent_share_plugin_create_download_file (self, filename, TRUE);
+
+      transfer = valent_device_transfer_new (device, packet, file);
+      g_hash_table_replace (self->transfers,
+                            valent_transfer_dup_id (transfer),
+                            g_object_ref (transfer));
+
+      valent_transfer_execute (transfer,
+                               NULL,
+                               (GAsyncReadyCallback)valent_share_download_open_cb,
+                               g_object_ref (self));
+      valent_share_download_open_notification (self, transfer);
+      return;
+    }
+
+  if (req->is_multi && self->download != NULL)
+    transfer = g_object_ref (self->download);
+  else
+    {
+      transfer = valent_share_download_new (device);
+      g_hash_table_replace (self->transfers,
+                            valent_transfer_dup_id (transfer),
+                            g_object_ref (transfer));
+    }
+
+  for (unsigned int i = 0; i < req->packets->len; i++)
+    {
+      JsonNode *packet = g_ptr_array_index (req->packets, i);
+      const char *filename = NULL;
+      g_autoptr (GFile) file = NULL;
+
+      valent_packet_get_string (packet, "filename", &filename);
+      file = valent_share_plugin_create_download_file (self, filename, TRUE);
+      valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (transfer),
+                                      file,
+                                      packet);
+    }
+
+  if (req->is_multi && self->download != transfer)
+    g_set_object (&self->download, transfer);
+
+  if (valent_transfer_get_state (transfer) == VALENT_TRANSFER_STATE_PENDING)
+    {
+      valent_transfer_execute (transfer,
+                               NULL,
+                               (GAsyncReadyCallback)valent_share_download_file_cb,
+                               g_object_ref (self));
+    }
+
+  valent_share_download_file_notification (self, transfer);
+}
+
+static void
+share_accept_action (GSimpleAction *action,
+                     GVariant      *parameter,
+                     gpointer       user_data)
+{
+  ValentSharePlugin *self = VALENT_SHARE_PLUGIN (user_data);
+  PendingShareRequest *req = NULL;
+  const char *id;
+
+  g_assert (VALENT_IS_SHARE_PLUGIN (self));
+
+  id = g_variant_get_string (parameter, NULL);
+  req = valent_share_plugin_steal_pending (self, id);
+  if (req == NULL)
+    return;
+
+  valent_device_plugin_hide_notification (VALENT_DEVICE_PLUGIN (self), req->id);
+
+  switch (req->type)
+    {
+    case PENDING_SHARE_FILE:
+    case PENDING_SHARE_FILE_OPEN:
+      valent_share_plugin_accept_file (self, req);
+      break;
+
+    case PENDING_SHARE_URL:
+      g_app_info_launch_default_for_uri_async (req->url, NULL, NULL, NULL, NULL);
+      break;
+    }
+
+  pending_share_request_free (req);
+}
+
+static void
+share_reject_action (GSimpleAction *action,
+                     GVariant      *parameter,
+                     gpointer       user_data)
+{
+  ValentSharePlugin *self = VALENT_SHARE_PLUGIN (user_data);
+  PendingShareRequest *req = NULL;
+  const char *id;
+
+  g_assert (VALENT_IS_SHARE_PLUGIN (self));
+
+  id = g_variant_get_string (parameter, NULL);
+  req = valent_share_plugin_steal_pending (self, id);
+  if (req == NULL)
+    return;
+
+  valent_device_plugin_hide_notification (VALENT_DEVICE_PLUGIN (self), req->id);
+  pending_share_request_free (req);
+}
+
 static GActionEntry actions[] = {
+    {"accept",  share_accept_action,  "s",  NULL, NULL},
     {"cancel",  share_cancel_action,  "s",  NULL, NULL},
     {"copy",    share_copy_action,    "s",  NULL, NULL},
     {"open",    share_open_action,    "s",  NULL, NULL},
+    {"reject",  share_reject_action,  "s",  NULL, NULL},
     {"save",    share_save_action,    "s",  NULL, NULL},
     {"text",    share_text_action,    "s",  NULL, NULL},
     {"uri",     share_uri_action,     "s",  NULL, NULL},
@@ -970,14 +1223,99 @@ static GActionEntry actions[] = {
  * Packet Handlers
  */
 static void
+valent_share_plugin_notify_pending_file (ValentSharePlugin   *self,
+                                         PendingShareRequest *req)
+{
+  ValentDevice *device = valent_object_get_parent (VALENT_OBJECT (self));
+  const char *device_name = valent_device_get_name (device);
+  g_autoptr (GNotification) notification = NULL;
+  g_autoptr (GIcon) icon = NULL;
+  const char *title = NULL;
+  g_autofree char *body = NULL;
+
+  icon = g_themed_icon_new ("document-save-symbolic");
+
+  if (req->type == PENDING_SHARE_FILE_OPEN)
+    {
+      JsonNode *packet = g_ptr_array_index (req->packets, 0);
+      const char *filename = NULL;
+      g_autofree char *basename = NULL;
+
+      valent_packet_get_string (packet, "filename", &filename);
+      basename = g_path_get_basename (filename);
+
+      title = _("Open Remote File?");
+      body = g_strdup_printf (_("“%s” wants to send and open “%s”"),
+                              device_name, basename);
+    }
+  else
+    {
+      unsigned int n_files = req->number_of_files > 0
+        ? (unsigned int)req->number_of_files
+        : req->packets->len;
+
+      title = n_files > 1 ? _("Incoming Files") : _("Incoming File");
+      if (n_files == 1 && req->packets->len > 0)
+        {
+          JsonNode *packet = g_ptr_array_index (req->packets, 0);
+          const char *filename = NULL;
+          g_autofree char *basename = NULL;
+          goffset size = valent_packet_get_payload_size (packet);
+
+          valent_packet_get_string (packet, "filename", &filename);
+          basename = g_path_get_basename (filename);
+          if (size > 0)
+            {
+              g_autofree char *size_str = g_format_size (size);
+
+              body = g_strdup_printf (_("“%s” wants to send “%s” (%s)"),
+                                      device_name, basename, size_str);
+            }
+          else
+            {
+              body = g_strdup_printf (_("“%s” wants to send “%s”"),
+                                      device_name, basename);
+            }
+        }
+      else
+        {
+          body = g_strdup_printf (ngettext ("“%1$s” wants to send one file",
+                                            "“%1$s” wants to send %2$d files",
+                                            n_files),
+                                  device_name, n_files);
+        }
+    }
+
+  notification = g_notification_new (title);
+  g_notification_set_body (notification, body);
+  g_notification_set_icon (notification, icon);
+  valent_notification_add_device_button (notification,
+                                         device,
+                                         _("Reject"),
+                                         "share.reject",
+                                         g_variant_new_string (req->id));
+  valent_notification_add_device_button (notification,
+                                         device,
+                                         req->type == PENDING_SHARE_FILE_OPEN ? _("Open") : _("Accept"),
+                                         "share.accept",
+                                         g_variant_new_string (req->id));
+
+  valent_device_plugin_show_notification (VALENT_DEVICE_PLUGIN (self),
+                                          req->id,
+                                          notification);
+}
+
+static void
 valent_share_plugin_handle_file (ValentSharePlugin *self,
                                  JsonNode          *packet)
 {
-  g_autoptr (ValentTransfer) transfer = NULL;
   ValentDevice *device;
   const char *filename;
-  g_autoptr (GFile) file = NULL;
   int64_t number_of_files = 0;
+  int64_t total_payload_size = 0;
+  goffset payload_size = 0;
+  gboolean open_file = FALSE;
+  PendingShareRequest *req = NULL;
 
   g_assert (VALENT_IS_SHARE_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
@@ -986,6 +1324,13 @@ valent_share_plugin_handle_file (ValentSharePlugin *self,
   if (!valent_packet_has_payload (packet))
     {
       g_warning ("%s(): missing payload info", G_STRFUNC);
+      return;
+    }
+
+  payload_size = valent_packet_get_payload_size (packet);
+  if (payload_size < 0)
+    {
+      g_debug ("%s(): invalid \"payloadSize\" field", G_STRFUNC);
       return;
     }
 
@@ -1004,111 +1349,119 @@ valent_share_plugin_handle_file (ValentSharePlugin *self,
                                   1);
     }
 
-  if (!valent_packet_get_int (packet, "totalPayloadSize", NULL))
+  if (!valent_packet_get_int (packet, "totalPayloadSize", &total_payload_size))
     {
+      total_payload_size = payload_size;
       json_object_set_int_member (valent_packet_get_body (packet),
                                   "totalPayloadSize",
-                                  valent_packet_get_payload_size (packet));
+                                  total_payload_size);
     }
 
-  file = valent_share_plugin_create_download_file (self, filename, TRUE);
+  open_file = valent_packet_check_field (packet, "open");
   device = valent_object_get_parent (VALENT_OBJECT (self));
 
-  /* If the packet includes a request to open the file when the transfer
-   * completes, use a separate routine for success/failure. */
-  if (valent_packet_check_field (packet, "open"))
+  /* Files belonging to an already-accepted multi-file download append directly */
+  if (!open_file && number_of_files > 0 && self->download != NULL)
     {
-      transfer = valent_device_transfer_new (device, packet, file);
-      g_hash_table_replace (self->transfers,
-                            valent_transfer_dup_id (transfer),
-                            g_object_ref (transfer));
+      g_autoptr (GFile) file = NULL;
 
-      valent_transfer_execute (transfer,
-                               NULL,
-                               (GAsyncReadyCallback)valent_share_download_open_cb,
-                               g_object_ref (self));
-      valent_share_download_open_notification (self, transfer);
-      return;
-    }
-
-  /* If the packet is missing the `numberOfFiles` field it is a legacy transfer
-   * transfer; use a discrete transfer with standard success/failure handling. */
-  if (!number_of_files)
-    {
-      transfer = valent_share_download_new (device);
-      g_hash_table_replace (self->transfers,
-                            valent_transfer_dup_id (transfer),
-                            g_object_ref (transfer));
-
-      valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (transfer),
+      file = valent_share_plugin_create_download_file (self, filename, TRUE);
+      valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (self->download),
                                       file,
                                       packet);
+      if (valent_transfer_get_state (self->download) == VALENT_TRANSFER_STATE_PENDING)
+        {
+          valent_transfer_execute (self->download,
+                                   NULL,
+                                   (GAsyncReadyCallback)valent_share_download_file_cb,
+                                   g_object_ref (self));
+        }
 
-      valent_transfer_execute (transfer,
-                               NULL,
-                               (GAsyncReadyCallback)valent_share_download_file_cb,
-                               g_object_ref (self));
-      valent_share_download_file_notification (self, transfer);
+      valent_share_download_file_notification (self, self->download);
       return;
     }
 
-  /* Otherwise the file will appended to a multi-file transfer */
-  if (self->download != NULL)
+  /* Files belonging to an unconfirmed multi-file batch join the pending prompt */
+  if (!open_file && number_of_files > 0 && self->pending_download != NULL)
     {
-      transfer = g_object_ref (self->download);
-    }
-  else
-    {
-      transfer = valent_share_download_new (device);
-      g_hash_table_replace (self->transfers,
-                            valent_transfer_dup_id (transfer),
-                            g_object_ref (transfer));
-    }
+      req = self->pending_download;
+      if (req->packets->len >= SHARE_MAX_PENDING_BATCH)
+        {
+          g_debug ("%s(): pending multi-file batch limit reached for \"%s\"",
+                   G_STRFUNC, valent_device_get_name (device));
+          return;
+        }
 
-  valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (transfer),
-                                  file,
-                                  packet);
-
-  if (self->download != transfer)
-    g_set_object (&self->download, transfer);
-
-  if (valent_transfer_get_state (transfer) == VALENT_TRANSFER_STATE_PENDING)
-    {
-      valent_transfer_execute (transfer,
-                               NULL,
-                               (GAsyncReadyCallback)valent_share_download_file_cb,
-                               g_object_ref (self));
+      g_ptr_array_add (req->packets, json_node_ref (packet));
+      req->number_of_files = MAX (req->number_of_files, number_of_files);
+      req->total_payload_size = MAX (req->total_payload_size, total_payload_size);
+      valent_share_plugin_notify_pending_file (self, req);
+      return;
     }
 
-  valent_share_download_file_notification (self, transfer);
+  if (!valent_share_plugin_check_rate_limit (self))
+    {
+      g_debug ("%s(): rate-limiting incoming file share from \"%s\"",
+               G_STRFUNC, valent_device_get_name (device));
+      return;
+    }
+
+  req = g_new0 (PendingShareRequest, 1);
+  req->plugin = self;
+  req->id = g_uuid_string_random ();
+  req->type = open_file ? PENDING_SHARE_FILE_OPEN : PENDING_SHARE_FILE;
+  req->packets = g_ptr_array_new_with_free_func ((GDestroyNotify)json_node_unref);
+  g_ptr_array_add (req->packets, json_node_ref (packet));
+  req->number_of_files = number_of_files;
+  req->total_payload_size = total_payload_size;
+  req->is_multi = (!open_file && number_of_files > 0);
+  req->timeout_id = g_timeout_add_seconds (SHARE_PENDING_TIMEOUT_SEC,
+                                           pending_share_timeout_cb,
+                                           req);
+
+  g_hash_table_replace (self->pending, req->id, req);
+  g_queue_push_tail (self->pending_order, req->id);
+  if (req->is_multi)
+    self->pending_download = req;
+
+  valent_share_plugin_notify_pending_file (self, req);
 }
 
 static void
 valent_share_plugin_handle_file_update (ValentSharePlugin *self,
                                         JsonNode          *packet)
 {
+  int64_t number_of_files = 0;
+  int64_t total_payload_size = 0;
+
   g_assert (VALENT_IS_SHARE_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
 
-  if (self->download == NULL)
-    return;
-
-  if (!valent_packet_check_field (packet, "numberOfFiles"))
+  if (!valent_packet_get_int (packet, "numberOfFiles", &number_of_files))
     {
       g_debug ("%s(): expected \"numberOfFiles\" field holding an integer",
                G_STRFUNC);
       return;
     }
 
-  if (!valent_packet_check_field (packet, "totalPayloadSize"))
+  if (!valent_packet_get_int (packet, "totalPayloadSize", &total_payload_size))
     {
       g_debug ("%s(): expected \"totalPayloadSize\" field holding an integer",
                G_STRFUNC);
       return;
     }
 
-  valent_share_download_update (VALENT_SHARE_DOWNLOAD (self->download), packet);
-  valent_share_download_file_notification (self, self->download);
+  if (self->download != NULL)
+    {
+      valent_share_download_update (VALENT_SHARE_DOWNLOAD (self->download), packet);
+      valent_share_download_file_notification (self, self->download);
+    }
+  else if (self->pending_download != NULL)
+    {
+      self->pending_download->number_of_files = number_of_files;
+      self->pending_download->total_payload_size = total_payload_size;
+      valent_share_plugin_notify_pending_file (self, self->pending_download);
+    }
 }
 
 static void
@@ -1123,6 +1476,12 @@ valent_share_plugin_handle_text (ValentSharePlugin *self,
 
   g_assert (VALENT_IS_SHARE_PLUGIN (self));
   g_assert (text != NULL);
+
+  if (!valent_share_plugin_check_rate_limit (self))
+    {
+      g_debug ("%s(): rate-limiting incoming text share", G_STRFUNC);
+      return;
+    }
 
   device = valent_object_get_parent (VALENT_OBJECT (self));
   name = valent_device_get_name (device);
@@ -1151,10 +1510,67 @@ static void
 valent_share_plugin_handle_url (ValentSharePlugin *self,
                                 const char        *url)
 {
+  g_autoptr (GUri) uri = NULL;
+  ValentDevice *device = NULL;
+  const char *name = NULL;
+  g_autoptr (GNotification) notification = NULL;
+  g_autoptr (GIcon) icon = NULL;
+  g_autofree char *title = NULL;
+  g_autofree char *body = NULL;
+  PendingShareRequest *req = NULL;
+
   g_assert (VALENT_IS_SHARE_PLUGIN (self));
   g_assert (url != NULL);
 
-  g_app_info_launch_default_for_uri_async (url, NULL, NULL, NULL, NULL);
+  uri = g_uri_parse (url, G_URI_FLAGS_NONE, NULL);
+  if (uri == NULL || g_uri_get_scheme (uri) == NULL)
+    {
+      g_debug ("%s(): invalid URL \"%s\"", G_STRFUNC, url);
+      return;
+    }
+
+  if (!valent_share_plugin_check_rate_limit (self))
+    {
+      g_debug ("%s(): rate-limiting incoming URL share", G_STRFUNC);
+      return;
+    }
+
+  device = valent_object_get_parent (VALENT_OBJECT (self));
+  name = valent_device_get_name (device);
+
+  req = g_new0 (PendingShareRequest, 1);
+  req->plugin = self;
+  req->id = g_uuid_string_random ();
+  req->type = PENDING_SHARE_URL;
+  req->url = g_strdup (url);
+  req->timeout_id = g_timeout_add_seconds (SHARE_PENDING_TIMEOUT_SEC,
+                                           pending_share_timeout_cb,
+                                           req);
+
+  g_hash_table_replace (self->pending, req->id, req);
+  g_queue_push_tail (self->pending_order, req->id);
+
+  title = g_strdup_printf (_("Open Link?"));
+  body = g_strdup_printf (_("“%s” wants to open %s"), name, url);
+  icon = g_themed_icon_new ("web-browser-symbolic");
+
+  notification = g_notification_new (title);
+  g_notification_set_body (notification, body);
+  g_notification_set_icon (notification, icon);
+  valent_notification_add_device_button (notification,
+                                         device,
+                                         _("Reject"),
+                                         "share.reject",
+                                         g_variant_new_string (req->id));
+  valent_notification_add_device_button (notification,
+                                         device,
+                                         _("Open"),
+                                         "share.accept",
+                                         g_variant_new_string (req->id));
+
+  valent_device_plugin_show_notification (VALENT_DEVICE_PLUGIN (self),
+                                          req->id,
+                                          notification);
 }
 
 /*
@@ -1172,8 +1588,11 @@ valent_share_plugin_update_state (ValentDevicePlugin *plugin,
   available = (state & VALENT_DEVICE_STATE_CONNECTED) != 0 &&
               (state & VALENT_DEVICE_STATE_PAIRED) != 0;
 
-  /* If the device has been unpaired it should be considered untrusted, so
-   * cancel any ongoing transfers. */
+  /* If the device has been unpaired or disconnected, clear pending share
+   * confirmations and cancel active transfers on unpair. */
+  if (!available)
+    valent_share_plugin_clear_pending (self);
+
   if ((state & VALENT_DEVICE_STATE_PAIRED) == 0)
     {
       GHashTableIter iter;
@@ -1219,7 +1638,7 @@ valent_share_plugin_handle_packet (ValentDevicePlugin *plugin,
         valent_share_plugin_handle_url (self, url);
 
       else
-        g_warning ("%s(): unsupported share request", G_STRFUNC);
+        g_debug ("%s(): unsupported share request", G_STRFUNC);
     }
   else if (g_str_equal (type, "kdeconnect.share.request.update"))
     {
@@ -1239,7 +1658,8 @@ valent_share_plugin_destroy (ValentObject *object)
   GHashTableIter iter;
   ValentTransfer *transfer;
 
-  /* Cancel active transfers */
+  /* Cancel active transfers and pending requests */
+  valent_share_plugin_clear_pending (self);
   g_hash_table_iter_init (&iter, self->transfers);
 
   while (g_hash_table_iter_next (&iter, NULL, (void **)&transfer))
@@ -1275,6 +1695,8 @@ valent_share_plugin_finalize (GObject *object)
 {
   ValentSharePlugin *self = VALENT_SHARE_PLUGIN (object);
 
+  g_clear_pointer (&self->pending_order, g_queue_free);
+  g_clear_pointer (&self->pending, g_hash_table_unref);
   g_clear_pointer (&self->transfers, g_hash_table_unref);
 
   G_OBJECT_CLASS (valent_share_plugin_parent_class)->finalize (object);
@@ -1303,5 +1725,10 @@ valent_share_plugin_init (ValentSharePlugin *self)
                                            g_str_equal,
                                            g_free,
                                            g_object_unref);
+  self->pending = g_hash_table_new_full (g_str_hash,
+                                         g_str_equal,
+                                         NULL,
+                                         pending_share_request_free);
+  self->pending_order = g_queue_new ();
 }
 

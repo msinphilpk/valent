@@ -35,8 +35,10 @@ test_share_plugin_basic (ValentTestFixture *fixture,
   GActionGroup *actions = G_ACTION_GROUP (fixture->device);
 
   VALENT_TEST_CHECK ("Plugin has expected actions");
+  g_assert_true (g_action_group_has_action (actions, "share.accept"));
   g_assert_true (g_action_group_has_action (actions, "share.cancel"));
   g_assert_true (g_action_group_has_action (actions, "share.open"));
+  g_assert_true (g_action_group_has_action (actions, "share.reject"));
   g_assert_true (g_action_group_has_action (actions, "share.text"));
   g_assert_true (g_action_group_has_action (actions, "share.uri"));
   g_assert_true (g_action_group_has_action (actions, "share.uris"));
@@ -45,8 +47,10 @@ test_share_plugin_basic (ValentTestFixture *fixture,
   valent_test_fixture_connect (fixture);
 
   VALENT_TEST_CHECK ("Plugin actions are enabled when connected");
+  g_assert_true (g_action_group_get_action_enabled (actions, "share.accept"));
   g_assert_true (g_action_group_get_action_enabled (actions, "share.cancel"));
   g_assert_true (g_action_group_get_action_enabled (actions, "share.open"));
+  g_assert_true (g_action_group_get_action_enabled (actions, "share.reject"));
   g_assert_true (g_action_group_get_action_enabled (actions, "share.text"));
   g_assert_true (g_action_group_get_action_enabled (actions, "share.uri"));
   g_assert_true (g_action_group_get_action_enabled (actions, "share.uris"));
@@ -54,25 +58,54 @@ test_share_plugin_basic (ValentTestFixture *fixture,
 }
 
 static void
+upload_done_cb (GObject      *source,
+                GAsyncResult *result,
+                gpointer      user_data)
+{
+  gboolean *done = user_data;
+  g_autoptr (GError) error = NULL;
+
+  *done = valent_test_upload_finish (VALENT_CHANNEL (source), result, &error);
+  g_assert_no_error (error);
+}
+
+static void
+upload_and_accept (ValentTestFixture *fixture,
+                   JsonNode          *packet,
+                   GFile             *file)
+{
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
+  gboolean done = FALSE;
+
+  valent_test_upload (fixture->endpoint,
+                      packet,
+                      file,
+                      NULL,
+                      upload_done_cb,
+                      &done);
+  valent_test_await_timeout (50);
+  g_action_group_activate_action (actions, "share.accept", g_variant_new_string (""));
+  valent_test_await_boolean (&done);
+}
+
+static void
 test_share_plugin_handle_request (ValentTestFixture *fixture,
                                   gconstpointer      user_data)
 {
-  GError *error = NULL;
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
   g_autoptr (GFile) file = NULL;
   JsonNode *packet;
 
   valent_test_fixture_connect (fixture);
   file = g_file_new_for_uri ("resource:///tests/image.png");
 
-  VALENT_TEST_CHECK ("Plugin handles receiving a file");
+  VALENT_TEST_CHECK ("Plugin requires confirmation and handles receiving a file");
   packet = valent_test_fixture_lookup_packet (fixture, "share-file");
-  valent_test_fixture_upload (fixture, packet, file, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, file);
 
   VALENT_TEST_CHECK ("Plugin handles receiving a file (legacy)");
   packet = valent_test_fixture_lookup_packet (fixture, "share-file-legacy");
-  valent_test_fixture_upload (fixture, packet, file, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, file);
 
   VALENT_TEST_CHECK ("Plugin handles receiving text");
   packet = valent_test_fixture_lookup_packet (fixture, "share-text");
@@ -86,13 +119,75 @@ test_share_plugin_handle_request (ValentTestFixture *fixture,
 
   VALENT_TEST_CHECK ("Plugin handles receiving a file, then opening it");
   packet = valent_test_fixture_lookup_packet (fixture, "share-file-open");
-  valent_test_fixture_upload (fixture, packet, file, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, file);
 
   VALENT_TEST_CHECK ("Plugin handles receiving a URL, then opening it");
   packet = valent_test_fixture_lookup_packet (fixture, "share-url");
   valent_test_fixture_handle_packet (fixture, packet);
   valent_test_await_pending ();
+  g_action_group_activate_action (actions, "share.accept", g_variant_new_string (""));
+  valent_test_await_pending ();
+}
+
+static void
+test_share_plugin_security (ValentTestFixture *fixture,
+                            gconstpointer      user_data)
+{
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
+  g_autoptr (GFile) file = NULL;
+  g_autoptr (GFile) rejected_dest = NULL;
+  g_autoptr (GFile) traversal_dest = NULL;
+  g_autoptr (JsonNode) reject_packet = NULL;
+  g_autoptr (JsonNode) traversal_packet = NULL;
+  JsonObject *payload_info = NULL;
+  const char *downloads_path = NULL;
+  JsonNode *packet;
+
+  valent_test_fixture_connect (fixture);
+  file = g_file_new_for_uri ("resource:///tests/image.png");
+  g_settings_reset (fixture->settings, "download-folder");
+  downloads_path = valent_get_user_directory (G_USER_DIRECTORY_DOWNLOAD);
+
+  VALENT_TEST_CHECK ("Plugin does not download rejected files");
+  packet = valent_test_fixture_lookup_packet (fixture, "share-file-legacy");
+  reject_packet = json_node_copy (packet);
+  payload_info = json_object_new ();
+  json_object_set_int_member (payload_info, "port", 1739);
+  valent_packet_set_payload_full (reject_packet, payload_info, 882);
+
+  valent_test_fixture_handle_packet (fixture, reject_packet);
+  valent_test_await_pending ();
+  g_action_group_activate_action (actions, "share.reject", g_variant_new_string (""));
+  valent_test_await_pending ();
+  rejected_dest = valent_get_user_file (downloads_path, "image.png", FALSE);
+  g_assert_false (g_file_query_exists (rejected_dest, NULL));
+
+  VALENT_TEST_CHECK ("Plugin sanitizes path-traversal filenames");
+  traversal_packet = json_node_copy (packet);
+  json_object_set_string_member (valent_packet_get_body (traversal_packet),
+                                 "filename",
+                                 "../../escaped.png");
+  upload_and_accept (fixture, traversal_packet, file);
+  traversal_dest = valent_get_user_file (downloads_path, "escaped.png", FALSE);
+  for (unsigned int attempts = 0;
+       !g_file_query_exists (traversal_dest, NULL) && attempts < 100;
+       attempts++)
+    valent_test_await_timeout (20);
+  g_assert_true (g_file_query_exists (traversal_dest, NULL));
+
+  VALENT_TEST_CHECK ("Plugin rate-limits incoming share requests");
+  packet = valent_test_fixture_lookup_packet (fixture, "share-url");
+  for (unsigned int i = 0; i < 8; i++)
+    valent_test_fixture_handle_packet (fixture, packet);
+  valent_test_await_pending ();
+  for (unsigned int i = 0; i < 5; i++)
+    g_action_group_activate_action (actions, "share.reject", g_variant_new_string (""));
+
+  valent_test_fixture_handle_packet (fixture, reject_packet);
+  valent_test_await_pending ();
+  g_action_group_activate_action (actions, "share.accept", g_variant_new_string (""));
+  valent_test_await_pending ();
+  g_assert_false (g_file_query_exists (rejected_dest, NULL));
 }
 
 static void
@@ -401,6 +496,12 @@ main (int   argc,
               ValentTestFixture, path,
               valent_test_fixture_init,
               test_share_plugin_handle_request,
+              valent_test_fixture_clear);
+
+  g_test_add ("/plugins/share/security",
+              ValentTestFixture, path,
+              valent_test_fixture_init,
+              test_share_plugin_security,
               valent_test_fixture_clear);
 
   g_test_add ("/plugins/share/open",

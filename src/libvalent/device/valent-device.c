@@ -33,6 +33,11 @@
 #define CERTIFICATE_ERROR_ID      "certificate-error"
 #define PAIR_REQUEST_TIMEOUT      (30)
 #define PAIR_CLOCK_SKEW_THRESHOLD (1800)
+#define PAIR_REJECT_COOLDOWN_SEC  (60)
+#define PAIR_RATE_WINDOW_SEC      (120)
+#define PAIR_RATE_MAX_REQUESTS    (3)
+#define PAIR_MAX_CONCURRENT       (3)
+#define PAIR_REPLY_INTERVAL_SEC   (5)
 
 
 /**
@@ -74,6 +79,11 @@ struct _ValentDevice
   unsigned int     incoming_pair;
   unsigned int     outgoing_pair;
   int64_t          pair_timestamp;
+  int64_t          pair_cooldown_until;
+  int64_t          pair_window_start;
+  unsigned int     pair_request_count;
+  int64_t          last_reject_reply;
+  int64_t          last_unpaired_reply;
 
   /* Plugins */
   PeasEngine      *engine;
@@ -918,6 +928,64 @@ valent_device_handle_pair (ValentDevice *device,
                 }
             }
 
+          {
+            int64_t now = g_get_monotonic_time ();
+            ValentObject *parent = valent_object_get_parent (VALENT_OBJECT (device));
+
+            if (now < device->pair_cooldown_until)
+              {
+                g_debug ("Ignoring pairing request from \"%s\" during cooldown",
+                         device->name);
+                if (now - device->last_reject_reply >= PAIR_REPLY_INTERVAL_SEC * G_USEC_PER_SEC)
+                  {
+                    device->last_reject_reply = now;
+                    valent_device_send_pair (device, FALSE);
+                  }
+                VALENT_EXIT;
+              }
+
+            if (G_IS_LIST_MODEL (parent))
+              {
+                unsigned int n_items = g_list_model_get_n_items (G_LIST_MODEL (parent));
+                unsigned int pending_pairs = 0;
+
+                for (unsigned int i = 0; i < n_items; i++)
+                  {
+                    g_autoptr (ValentDevice) other = g_list_model_get_item (G_LIST_MODEL (parent), i);
+
+                    if ((valent_device_get_state (other) & VALENT_DEVICE_STATE_PAIR_INCOMING) != 0)
+                      pending_pairs++;
+                  }
+
+                if (pending_pairs >= PAIR_MAX_CONCURRENT)
+                  {
+                    g_debug ("Ignoring pairing request from \"%s\": too many pending requests",
+                             device->name);
+                    VALENT_EXIT;
+                  }
+              }
+
+            if (device->pair_window_start == 0 ||
+                (now - device->pair_window_start) > PAIR_RATE_WINDOW_SEC * G_USEC_PER_SEC)
+              {
+                device->pair_window_start = now;
+                device->pair_request_count = 0;
+              }
+
+            device->pair_request_count++;
+            if (device->pair_request_count > PAIR_RATE_MAX_REQUESTS)
+              {
+                g_debug ("Rate-limiting pairing requests from \"%s\"", device->name);
+                device->pair_cooldown_until = now + PAIR_REJECT_COOLDOWN_SEC * G_USEC_PER_SEC;
+                if (now - device->last_reject_reply >= PAIR_REPLY_INTERVAL_SEC * G_USEC_PER_SEC)
+                  {
+                    device->last_reject_reply = now;
+                    valent_device_send_pair (device, FALSE);
+                  }
+                VALENT_EXIT;
+              }
+          }
+
           device->incoming_pair = g_timeout_add_seconds (PAIR_REQUEST_TIMEOUT,
                                                          valent_device_cancel_pair,
                                                          device);
@@ -1006,12 +1074,14 @@ valent_device_handle_identity (ValentDevice *device,
    */
   if (!valent_packet_get_string (packet, "deviceName", &device_name))
     {
-      g_critical ("%s(): expected \"deviceName\" field holding a string",
-                  G_STRFUNC);
-      VALENT_EXIT;
+      g_warning ("%s(): expected \"deviceName\" field holding a string",
+                 G_STRFUNC);
+      sanitized_name = g_strdup (device->id);
     }
-
-  sanitized_name = valent_device_sanitize_name (device_name, device_id);
+  else
+    {
+      sanitized_name = valent_device_sanitize_name (device_name, device_id);
+    }
   if (g_set_str (&device->name, sanitized_name))
     g_object_notify_by_pspec (G_OBJECT (device), properties [PROP_NAME]);
 
@@ -1088,9 +1158,16 @@ valent_device_handle_packet (ValentDevice *self,
 
   if G_UNLIKELY (!self->paired)
     {
+      int64_t now = g_get_monotonic_time ();
+
       g_debug ("%s(): unexpected \"%s\" packet from unpaired device %s",
                G_STRFUNC, type, self->name);
-      valent_device_send_pair (self, FALSE);
+      if (self->last_unpaired_reply == 0 ||
+          (now - self->last_unpaired_reply) >= PAIR_REPLY_INTERVAL_SEC * G_USEC_PER_SEC)
+        {
+          self->last_unpaired_reply = now;
+          valent_device_send_pair (self, FALSE);
+        }
       return;
     }
 
@@ -1124,6 +1201,8 @@ pair_action (GSimpleAction *action,
     {
       g_debug ("Accepting pair request from \"%s\"", device->name);
 
+      device->pair_cooldown_until = 0;
+      device->pair_request_count = 0;
       valent_device_send_pair (device, TRUE);
       valent_device_set_paired (device, TRUE);
     }
@@ -1141,6 +1220,8 @@ pair_action (GSimpleAction *action,
     {
       g_debug ("Sending pair request to \"%s\"", device->name);
 
+      device->pair_cooldown_until = 0;
+      device->pair_request_count = 0;
       valent_device_send_pair (device, TRUE);
       device->outgoing_pair = g_timeout_add_seconds (PAIR_REQUEST_TIMEOUT,
                                                      valent_device_cancel_pair,
@@ -1155,6 +1236,9 @@ unpair_action (GSimpleAction *action,
                gpointer       user_data)
 {
   ValentDevice *device = VALENT_DEVICE (user_data);
+
+  if (device->incoming_pair > 0)
+    device->pair_cooldown_until = g_get_monotonic_time () + PAIR_REJECT_COOLDOWN_SEC * G_USEC_PER_SEC;
 
   valent_device_send_pair (device, FALSE);
   valent_device_set_paired (device, FALSE);
@@ -1508,13 +1592,13 @@ valent_device_new_full (ValentObject *parent,
 
   if (!valent_packet_get_string (identity, "deviceId", &id))
     {
-      g_critical ("%s(): missing \"deviceId\" field", G_STRFUNC);
+      g_warning ("%s(): missing \"deviceId\" field", G_STRFUNC);
       return NULL;
     }
 
   if (!valent_device_validate_id (id))
     {
-      g_critical ("%s(): invalid device ID \"%s\"", G_STRFUNC, id);
+      g_warning ("%s(): invalid device ID \"%s\"", G_STRFUNC, id);
       return NULL;
     }
 

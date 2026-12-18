@@ -34,6 +34,37 @@ on_changed (GFileMonitor      *monitor,
 }
 
 static void
+upload_done_cb (GObject      *source,
+                GAsyncResult *result,
+                gpointer      user_data)
+{
+  gboolean *done = user_data;
+  g_autoptr (GError) error = NULL;
+
+  *done = valent_test_upload_finish (VALENT_CHANNEL (source), result, &error);
+  g_assert_no_error (error);
+}
+
+static void
+upload_and_accept (ValentTestFixture *fixture,
+                   JsonNode          *packet,
+                   GFile             *file)
+{
+  GActionGroup *actions = G_ACTION_GROUP (fixture->device);
+  gboolean done = FALSE;
+
+  valent_test_upload (fixture->endpoint,
+                      packet,
+                      file,
+                      NULL,
+                      upload_done_cb,
+                      &done);
+  valent_test_await_timeout (50);
+  g_action_group_activate_action (actions, "share.accept", g_variant_new_string (""));
+  valent_test_await_boolean (&done);
+}
+
+static void
 test_share_download_single (ValentTestFixture *fixture,
                             gconstpointer      user_data)
 {
@@ -43,7 +74,6 @@ test_share_download_single (ValentTestFixture *fixture,
   g_autoptr (GFile) dest = NULL;
   const char *downloads_path = NULL;
   JsonNode *packet = NULL;
-  GError *error = NULL;
   unsigned int pending = 1;
 
   valent_test_fixture_connect (fixture);
@@ -65,8 +95,7 @@ test_share_download_single (ValentTestFixture *fixture,
 
   source = g_file_new_for_uri (test_file);
   packet = valent_test_fixture_lookup_packet (fixture, "share-file");
-  valent_test_fixture_upload (fixture, packet, source, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, source);
 
   /* Ensure the download task has an opportunity to finish completely
    */
@@ -88,7 +117,6 @@ test_share_download_multiple (ValentTestFixture *fixture,
   const char *downloads_path = NULL;
   JsonNode *packet = NULL;
   unsigned int pending = 3;
-  GError *error = NULL;
 
   valent_test_fixture_connect (fixture);
 
@@ -113,8 +141,7 @@ test_share_download_multiple (ValentTestFixture *fixture,
    * transfer info for the first payload
    */
   packet = valent_test_fixture_lookup_packet (fixture, "share-multiple-1");
-  valent_test_fixture_upload (fixture, packet, source, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, source);
 
   /* The second packet is an update indicating a third file has been queued
    */
@@ -125,14 +152,13 @@ test_share_download_multiple (ValentTestFixture *fixture,
    * transfer info for the second payload
    */
   packet = valent_test_fixture_lookup_packet (fixture, "share-multiple-3");
-  valent_test_fixture_upload (fixture, packet, source, &error);
-  g_assert_no_error (error);
+  upload_and_accept (fixture, packet, source);
 
   /* The fourth packet indicates three files will be transferred, and carries
    * transfer info for the third payload
    */
   packet = valent_test_fixture_lookup_packet (fixture, "share-multiple-4");
-  valent_test_fixture_upload (fixture, packet, source, &error);
+  upload_and_accept (fixture, packet, source);
 
   /* Ensure the download task has an opportunity to finish completely
    */
