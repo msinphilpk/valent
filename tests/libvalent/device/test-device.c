@@ -474,7 +474,8 @@ test_device_actions (DeviceFixture *fixture,
   device_fixture_set_paired (fixture, TRUE);
 
   action_names = g_action_group_list_actions (actions);
-  g_assert_cmpuint (g_strv_length (action_names), ==, 4);
+  g_assert_cmpuint (g_strv_length (action_names), ==, 5);
+  g_assert_false (g_action_group_get_action_enabled (actions, "remove"));
 
   valent_test_watch_signal (actions, "action-added", &watch);
   valent_test_watch_signal (actions, "action-enabled-changed", &watch);

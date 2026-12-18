@@ -44,6 +44,7 @@ test_device_page_basic (ValentTestFixture *fixture,
   gtk_widget_activate_action (page, "page.unpair", NULL);
   gtk_widget_activate_action (page, "page.preferences", NULL);
   gtk_widget_activate_action (page, "page.pair", NULL);
+  gtk_widget_activate_action (page, "page.remove", NULL);
 
   /* Unload the plugin */
   engine = valent_get_plugin_engine ();

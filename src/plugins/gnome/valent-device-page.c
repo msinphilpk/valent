@@ -33,6 +33,7 @@ struct _ValentDevicePage
   GtkWidget         *connectivity_status_box;
   AdwStatusPage     *disconnected_page;
   GtkWidget         *disconnected_unpair;
+  GtkWidget         *disconnected_remove;
   AdwStatusPage     *pair_page;
   GtkWidget         *pair_request;
   GtkSpinner        *pair_spinner;
@@ -70,6 +71,7 @@ on_state_changed (ValentDevice     *device,
   /* Ensure the proper controls are displayed */
   gtk_widget_action_set_enabled (GTK_WIDGET (self), "page.pair", !paired);
   gtk_widget_action_set_enabled (GTK_WIDGET (self), "page.unpair", paired);
+  gtk_widget_action_set_enabled (GTK_WIDGET (self), "page.remove", !paired);
 
   if (!connected)
     {
@@ -114,6 +116,7 @@ on_state_changed (ValentDevice     *device,
           adw_status_page_set_title (self->disconnected_page, title);
           adw_status_page_set_description (self->disconnected_page, description);
           gtk_widget_set_visible (self->disconnected_unpair, paired);
+          gtk_widget_set_visible (self->disconnected_remove, !paired);
         }
       else
         {
@@ -122,6 +125,7 @@ on_state_changed (ValentDevice     *device,
           adw_status_page_set_description (self->disconnected_page,
                                            _("This device is currently unavailable"));
           gtk_widget_set_visible (self->disconnected_unpair, FALSE);
+          gtk_widget_set_visible (self->disconnected_remove, !paired);
         }
 
       gtk_stack_set_visible_child_name (self->stack, "disconnected");
@@ -436,6 +440,38 @@ page_unpair_action (GtkWidget  *widget,
   g_action_group_activate_action (G_ACTION_GROUP (self->device), "unpair", NULL);
 }
 
+static void
+page_remove_action (GtkWidget  *widget,
+                    const char *action_name,
+                    GVariant   *parameter)
+{
+  ValentDevicePage *self = VALENT_DEVICE_PAGE (widget);
+
+  g_assert (VALENT_IS_DEVICE (self->device));
+
+  g_action_group_activate_action (G_ACTION_GROUP (self->device), "remove", NULL);
+}
+
+static void
+on_device_destroy (ValentDevice     *device,
+                   ValentDevicePage *self)
+{
+  AdwNavigationView *view;
+
+  g_assert (VALENT_IS_DEVICE (device));
+  g_assert (VALENT_IS_DEVICE_PAGE (self));
+
+  g_clear_pointer (&self->preferences, adw_dialog_force_close);
+  gtk_widget_insert_action_group (GTK_WIDGET (self), "device", NULL);
+  valent_menu_stack_set_menu_model (self->menu_actions, NULL);
+  g_signal_handlers_disconnect_by_data (device, self);
+
+  view = ADW_NAVIGATION_VIEW (gtk_widget_get_ancestor (GTK_WIDGET (self),
+                                                       ADW_TYPE_NAVIGATION_VIEW));
+  if (view != NULL && adw_navigation_view_get_visible_page (view) == ADW_NAVIGATION_PAGE (self))
+    adw_navigation_view_pop (view);
+}
+
 /*
  * GObject
  */
@@ -472,6 +508,11 @@ valent_device_page_constructed (GObject *object)
   g_signal_connect_object (self->device,
                            "notify::error",
                            G_CALLBACK (on_state_changed),
+                           self,
+                           G_CONNECT_DEFAULT);
+  g_signal_connect_object (self->device,
+                           "destroy",
+                           G_CALLBACK (on_device_destroy),
                            self,
                            G_CONNECT_DEFAULT);
   on_state_changed (self->device, NULL, self);
@@ -582,6 +623,7 @@ valent_device_page_class_init (ValentDevicePageClass *klass)
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, stack);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, disconnected_page);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, disconnected_unpair);
+  gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, disconnected_remove);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_page);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_request);
   gtk_widget_class_bind_template_child (widget_class, ValentDevicePage, pair_spinner);
@@ -591,6 +633,7 @@ valent_device_page_class_init (ValentDevicePageClass *klass)
   gtk_widget_class_install_action (widget_class, "page.preferences", NULL, page_preferences_action);
   gtk_widget_class_install_action (widget_class, "page.pair", NULL, page_pair_action);
   gtk_widget_class_install_action (widget_class, "page.unpair", NULL, page_unpair_action);
+  gtk_widget_class_install_action (widget_class, "page.remove", NULL, page_remove_action);
 
   /**
    * ValentDevicePage:device:

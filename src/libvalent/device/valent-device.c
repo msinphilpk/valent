@@ -21,6 +21,7 @@
 #include "valent-packet.h"
 
 #include "valent-device.h"
+#include "valent-device-manager.h"
 #include "valent-device-private.h"
 
 #define DEVICE_TYPE_DESKTOP  "desktop"
@@ -712,7 +713,13 @@ valent_device_set_paired (ValentDevice *self,
       valent_context_clear (self->context);
     }
 
+  GSimpleAction *remove_action;
+
   self->paired = paired;
+
+  remove_action = g_hash_table_lookup (self->actions, "remove");
+  if (remove_action != NULL)
+    g_simple_action_set_enabled (remove_action, !paired);
 
   valent_device_reset_pair (self);
   if (!paired)
@@ -1244,6 +1251,29 @@ unpair_action (GSimpleAction *action,
   valent_device_set_paired (device, FALSE);
 }
 
+static void
+remove_action (GSimpleAction *action,
+               GVariant      *parameter,
+               gpointer       user_data)
+{
+  ValentDevice *device = VALENT_DEVICE (user_data);
+  ValentObject *parent = valent_object_get_parent (VALENT_OBJECT (device));
+
+  if (device->paired)
+    return;
+
+  if (VALENT_IS_DEVICE_MANAGER (parent))
+    {
+      valent_device_manager_remove_device (VALENT_DEVICE_MANAGER (parent), device);
+      return;
+    }
+
+  valent_device_reset_pair (device);
+  valent_device_set_error (device, NULL);
+  valent_context_clear (device->context);
+  valent_object_destroy (VALENT_OBJECT (device));
+}
+
 /*
  * ValentObject
  */
@@ -1305,6 +1335,13 @@ valent_device_constructed (GObject *object)
   certificate_file = valent_context_get_config_file (self->context,
                                                      "certificate.pem");
   self->paired = g_file_query_exists (certificate_file, NULL);
+
+  {
+    GSimpleAction *remove_act = g_hash_table_lookup (self->actions, "remove");
+
+    if (remove_act != NULL)
+      g_simple_action_set_enabled (remove_act, !self->paired);
+  }
 
   self->engine = valent_get_plugin_engine ();
   g_signal_connect_object (self->engine,
@@ -1461,6 +1498,16 @@ valent_device_init (ValentDevice *self)
                            G_CONNECT_DEFAULT);
   g_hash_table_replace (self->actions,
                         g_strdup ("unpair"),
+                        g_steal_pointer (&action));
+
+  action = g_simple_action_new ("remove", NULL);
+  g_signal_connect_object (action,
+                           "activate",
+                           G_CALLBACK (remove_action),
+                           self,
+                           G_CONNECT_DEFAULT);
+  g_hash_table_replace (self->actions,
+                        g_strdup ("remove"),
                         g_steal_pointer (&action));
 }
 

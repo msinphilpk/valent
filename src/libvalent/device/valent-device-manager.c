@@ -53,8 +53,8 @@ struct _ValentDeviceManager
 
 static void           valent_device_manager_add_device    (ValentDeviceManager *manager,
                                                            ValentDevice        *device);
-static void           valent_device_manager_remove_device (ValentDeviceManager *manager,
-                                                           ValentDevice        *device);
+static void           valent_device_manager_remove_device_internal (ValentDeviceManager *manager,
+                                                                    ValentDevice        *device);
 static ValentDevice * valent_device_manager_ensure_device (ValentDeviceManager *manager,
                                                            JsonNode            *identity);
 
@@ -490,7 +490,7 @@ on_device_state (ValentDevice        *device,
                                  valent_device_get_id (device));
 
       if ((state & VALENT_DEVICE_STATE_CONNECTED) == 0)
-        valent_device_manager_remove_device (self, device);
+        valent_device_manager_remove_device_internal (self, device);
     }
 }
 
@@ -575,8 +575,8 @@ valent_device_manager_ensure_device (ValentDeviceManager *self,
 }
 
 static void
-valent_device_manager_remove_device (ValentDeviceManager *self,
-                                     ValentDevice        *device)
+valent_device_manager_remove_device_internal (ValentDeviceManager *self,
+                                              ValentDevice        *device)
 {
   unsigned int position = 0;
 
@@ -690,6 +690,55 @@ valent_device_manager_save_state (ValentDeviceManager *self)
   file = valent_context_get_cache_file (self->context, "devices.json");
   if (!json_generator_to_file (generator, g_file_peek_path (file), &error))
     g_warning ("%s(): %s", G_STRFUNC, error->message);
+}
+
+/**
+ * valent_device_manager_remove_device:
+ * @manager: a `ValentDeviceManager`
+ * @device: a `ValentDevice`
+ *
+ * Remove and forget @device from @manager, clearing its stored data and
+ * closing any active connections.
+ *
+ * Since: 1.0
+ */
+void
+valent_device_manager_remove_device (ValentDeviceManager *manager,
+                                     ValentDevice        *device)
+{
+  g_autoptr (ValentDevice) item = NULL;
+  ValentDeviceState state;
+  const char *device_id;
+
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_DEVICE_MANAGER (manager));
+  g_return_if_fail (VALENT_IS_DEVICE (device));
+
+  if (!g_ptr_array_find (manager->devices, device, NULL))
+    VALENT_EXIT;
+
+  item = g_object_ref (device);
+  state = valent_device_get_state (item);
+  if ((state & VALENT_DEVICE_STATE_PAIRED) != 0)
+    g_action_group_activate_action (G_ACTION_GROUP (item), "unpair", NULL);
+
+  device_id = valent_device_get_id (item);
+  if (manager->state != NULL &&
+      json_object_has_member (json_node_get_object (manager->state), device_id))
+    {
+      json_object_remove_member (json_node_get_object (manager->state), device_id);
+      valent_device_manager_save_state (manager);
+    }
+
+  valent_context_clear (valent_device_get_context (item));
+
+  if (g_ptr_array_find (manager->devices, item, NULL))
+    valent_device_manager_remove_device_internal (manager, item);
+
+  valent_object_destroy (VALENT_OBJECT (item));
+
+  VALENT_EXIT;
 }
 
 /*

@@ -49,15 +49,31 @@
                     <property name="title" translatable="yes">Disconnected</property>
                     <property name="description" translatable="yes">This device is currently unavailable</property>
                     <property name="child">
-                      <object class="GtkButton" id="disconnected_unpair">
-                        <property name="label" translatable="yes">Unpair Device</property>
-                        <property name="action-name">device.unpair</property>
+                      <object class="GtkBox">
                         <property name="halign">center</property>
-                        <property name="visible">0</property>
-                        <style>
-                          <class name="destructive-action"/>
-                          <class name="pill"/>
-                        </style>
+                        <property name="spacing">12</property>
+                        <child>
+                          <object class="GtkButton" id="disconnected_unpair">
+                            <property name="label" translatable="yes">Unpair Device</property>
+                            <property name="action-name">device.unpair</property>
+                            <property name="visible">0</property>
+                            <style>
+                              <class name="destructive-action"/>
+                              <class name="pill"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="disconnected_remove">
+                            <property name="label" translatable="yes">Remove Device</property>
+                            <property name="action-name">page.remove</property>
+                            <property name="visible">0</property>
+                            <style>
+                              <class name="destructive-action"/>
+                              <class name="pill"/>
+                            </style>
+                          </object>
+                        </child>
                       </object>
                     </property>
                   </object>
@@ -308,6 +324,11 @@
       <item>
         <attribute name="label" translatable="yes">Unpair</attribute>
         <attribute name="action">page.unpair</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Remove Device</attribute>
+        <attribute name="action">page.remove</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
       </item>
     </section>

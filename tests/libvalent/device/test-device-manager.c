@@ -101,6 +101,31 @@ test_manager_management (ManagerFixture *fixture,
   n_devices = g_list_model_get_n_items (G_LIST_MODEL (fixture->manager));
   g_assert_cmpuint (n_devices, ==, 1);
 
+  VALENT_TEST_CHECK ("Manager can remove unpaired connected devices");
+  {
+    g_autoptr (ValentDevice) copy = g_object_ref (fixture->device);
+    ValentContext *ctx = valent_device_get_context (copy);
+    g_autoptr (GFile) probe = valent_context_get_cache_file (ctx, "probe.txt");
+
+    g_file_set_contents (g_file_peek_path (probe), "x", 1, NULL);
+    g_assert_true (g_file_query_exists (probe, NULL));
+
+    g_action_group_activate_action (G_ACTION_GROUP (copy), "unpair", NULL);
+    g_assert_true (g_action_group_get_action_enabled (G_ACTION_GROUP (copy), "remove"));
+    g_action_group_activate_action (G_ACTION_GROUP (copy), "remove", NULL);
+
+    g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (fixture->manager)), ==, 0);
+    g_assert_null (fixture->device);
+    g_assert_false (g_file_query_exists (probe, NULL));
+  }
+
+  VALENT_TEST_CHECK ("Manager adds devices from new channels after removal");
+  valent_device_manager_refresh (fixture->manager);
+  g_assert_true (VALENT_IS_DEVICE (fixture->device));
+
+  n_devices = g_list_model_get_n_items (G_LIST_MODEL (fixture->manager));
+  g_assert_cmpuint (n_devices, ==, 1);
+
   VALENT_TEST_CHECK ("Manager retains paired devices when they disconnect");
   g_object_notify (G_OBJECT (fixture->device), "state");
   g_assert_true (VALENT_IS_DEVICE (fixture->device));

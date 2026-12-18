@@ -8,6 +8,7 @@
 #endif
 
 #include "../core/valent-application-plugin.h"
+#include "valent-device.h"
 
 G_BEGIN_DECLS
 
@@ -17,8 +18,11 @@ VALENT_AVAILABLE_IN_1_0
 G_DECLARE_FINAL_TYPE (ValentDeviceManager, valent_device_manager, VALENT, DEVICE_MANAGER, ValentApplicationPlugin)
 
 VALENT_AVAILABLE_IN_1_0
-ValentDeviceManager * valent_device_manager_get_default (void);
+ValentDeviceManager * valent_device_manager_get_default   (void);
 VALENT_AVAILABLE_IN_1_0
-void                  valent_device_manager_refresh     (ValentDeviceManager *manager);
+void                  valent_device_manager_refresh       (ValentDeviceManager *manager);
+VALENT_AVAILABLE_IN_1_0
+void                  valent_device_manager_remove_device (ValentDeviceManager *manager,
+                                                           ValentDevice        *device);
 
 G_END_DECLS
