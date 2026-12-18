@@ -19,6 +19,11 @@ G_DECLARE_FINAL_TYPE (ValentNotification, valent_notification, VALENT, NOTIFICAT
 VALENT_AVAILABLE_IN_1_0
 ValentNotification    * valent_notification_new                    (const char            *title);
 VALENT_AVAILABLE_IN_1_0
+const char * const    * valent_notification_get_actions            (ValentNotification    *notification);
+VALENT_AVAILABLE_IN_1_0
+void                    valent_notification_set_actions            (ValentNotification    *notification,
+                                                                    const char * const    *actions);
+VALENT_AVAILABLE_IN_1_0
 const char            * valent_notification_get_application        (ValentNotification    *notification);
 VALENT_AVAILABLE_IN_1_0
 void                    valent_notification_set_application        (ValentNotification    *notification,
@@ -44,6 +49,11 @@ VALENT_AVAILABLE_IN_1_0
 void                    valent_notification_set_priority           (ValentNotification    *notification,
                                                                     GNotificationPriority  priority);
 VALENT_AVAILABLE_IN_1_0
+const char            * valent_notification_get_reply_id           (ValentNotification    *notification);
+VALENT_AVAILABLE_IN_1_0
+void                    valent_notification_set_reply_id           (ValentNotification    *notification,
+                                                                    const char            *reply_id);
+VALENT_AVAILABLE_IN_1_0
 int64_t                 valent_notification_get_time               (ValentNotification    *notification);
 VALENT_AVAILABLE_IN_1_0
 void                    valent_notification_set_time               (ValentNotification    *notification,
@@ -62,6 +72,11 @@ void                    valent_notification_add_button             (ValentNotifi
                                                                     const char            *label,
                                                                     const char            *action,
                                                                     GVariant              *target);
+VALENT_AVAILABLE_IN_1_0
+gboolean                valent_notification_lookup_action          (ValentNotification    *notification,
+                                                                    const char            *label,
+                                                                    const char           **action,
+                                                                    GVariant             **target);
 VALENT_AVAILABLE_IN_1_0
 GVariant              * valent_notification_serialize              (ValentNotification    *notification);
 VALENT_AVAILABLE_IN_1_0

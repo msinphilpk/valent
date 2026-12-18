@@ -19,9 +19,11 @@ struct _ValentGtkNotifications
   ValentNotificationsAdapter  parent_instance;
 
   GHashTable                 *active;
+  GHashTable                 *app_ids;
   GDBusInterfaceVTable        vtable;
   GDBusNodeInfo              *node_info;
   GDBusInterfaceInfo         *iface_info;
+  GDBusConnection            *connection;
   GDBusConnection            *monitor;
   unsigned int                monitor_id;
   char                       *name_owner;
@@ -99,6 +101,9 @@ _add_notification (ValentNotificationsAdapter *adapter,
   g_hash_table_replace (self->active,
                         (char *)valent_notification_get_id (notification),
                         g_object_ref (notification));
+  g_hash_table_replace (self->app_ids,
+                        g_strdup (notif_id),
+                        g_strdup (app_id));
   valent_notifications_adapter_notification_added (adapter, notification);
 }
 
@@ -117,6 +122,7 @@ _remove_notification (ValentNotificationsAdapter *adapter,
   if (g_str_equal (app_id, APPLICATION_ID))
     return;
 
+  g_hash_table_remove (self->app_ids, notif_id);
   if (g_hash_table_steal_extended (self->active,
                                    notif_id,
                                    NULL,
@@ -295,6 +301,7 @@ valent_gtk_notifications_init_async (GAsyncInitable      *initable,
                                      GAsyncReadyCallback  callback,
                                      gpointer             user_data)
 {
+  ValentGtkNotifications *self = VALENT_GTK_NOTIFICATIONS (initable);
   g_autoptr (GTask) task = NULL;
   g_autofree char *address = NULL;
   g_autoptr (GError) error = NULL;
@@ -320,6 +327,8 @@ valent_gtk_notifications_init_async (GAsyncInitable      *initable,
       return;
     }
 
+  self->connection = g_bus_get_sync (G_BUS_TYPE_SESSION, cancellable, NULL);
+
   g_dbus_connection_new_for_address (address,
                                      G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
                                      G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
@@ -333,6 +342,125 @@ static void
 g_async_initable_iface_init (GAsyncInitableIface *iface)
 {
   iface->init_async = valent_gtk_notifications_init_async;
+}
+
+/*
+ * ValentNotificationsAdapter
+ */
+static void
+dbus_call_cb (GDBusConnection *connection,
+              GAsyncResult    *result,
+              gpointer         user_data)
+{
+  g_autoptr (GVariant) reply = NULL;
+  g_autoptr (GError) error = NULL;
+
+  reply = g_dbus_connection_call_finish (connection, result, &error);
+  if (reply == NULL && !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    g_debug ("%s(): %s", G_STRFUNC, error->message);
+}
+
+static char *
+_object_path_from_app_id (const char *app_id)
+{
+  g_autofree char *path = NULL;
+
+  path = g_strconcat ("/", app_id, NULL);
+  g_strdelimit (path, ".", '/');
+
+  return g_steal_pointer (&path);
+}
+
+static void
+valent_gtk_notifications_close_notification (ValentNotificationsAdapter *adapter,
+                                             ValentNotification         *notification)
+{
+  ValentGtkNotifications *self = VALENT_GTK_NOTIFICATIONS (adapter);
+  const char *id;
+  const char *app_id;
+
+  g_assert (VALENT_IS_GTK_NOTIFICATIONS (self));
+  g_assert (VALENT_IS_NOTIFICATION (notification));
+
+  if (self->connection == NULL)
+    return;
+
+  id = valent_notification_get_id (notification);
+  app_id = g_hash_table_lookup (self->app_ids, id);
+  if (app_id == NULL)
+    return;
+
+  g_dbus_connection_call (self->connection,
+                          "org.gtk.Notifications",
+                          "/org/gtk/Notifications",
+                          "org.gtk.Notifications",
+                          "RemoveNotification",
+                          g_variant_new ("(ss)", app_id, id),
+                          NULL,
+                          G_DBUS_CALL_FLAGS_NONE,
+                          -1,
+                          NULL,
+                          (GAsyncReadyCallback)dbus_call_cb,
+                          NULL);
+}
+
+static void
+valent_gtk_notifications_invoke_action (ValentNotificationsAdapter *adapter,
+                                        ValentNotification         *notification,
+                                        const char                 *action)
+{
+  ValentGtkNotifications *self = VALENT_GTK_NOTIFICATIONS (adapter);
+  const char *id;
+  const char *app_id;
+  const char *detailed_action = NULL;
+  const char *action_name;
+  GVariant *target = NULL;
+  g_autofree char *object_path = NULL;
+  GVariantBuilder param_builder;
+
+  g_assert (VALENT_IS_GTK_NOTIFICATIONS (self));
+  g_assert (VALENT_IS_NOTIFICATION (notification));
+  g_assert (action != NULL);
+
+  if (self->connection == NULL)
+    return;
+
+  id = valent_notification_get_id (notification);
+  app_id = g_hash_table_lookup (self->app_ids, id);
+  if (app_id == NULL || !g_dbus_is_name (app_id))
+    return;
+
+  if (!valent_notification_lookup_action (notification, action, &detailed_action, &target) ||
+      detailed_action == NULL)
+    return;
+
+  object_path = _object_path_from_app_id (app_id);
+  if (!g_variant_is_object_path (object_path))
+    return;
+
+  action_name = g_str_has_prefix (detailed_action, "app.")
+                  ? detailed_action + strlen ("app.")
+                  : detailed_action;
+
+  g_variant_builder_init (&param_builder, G_VARIANT_TYPE ("av"));
+  if (target != NULL)
+    g_variant_builder_add (&param_builder, "v", target);
+
+  g_dbus_connection_call (self->connection,
+                          app_id,
+                          object_path,
+                          "org.gtk.Actions",
+                          "Activate",
+                          g_variant_new ("(sava{sv})",
+                                         action_name,
+                                         &param_builder,
+                                         NULL),
+                          NULL,
+                          G_DBUS_CALL_FLAGS_NONE,
+                          -1,
+                          NULL,
+                          (GAsyncReadyCallback)dbus_call_cb,
+                          NULL);
 }
 
 /*
@@ -356,6 +484,7 @@ valent_gtk_notifications_destroy (ValentObject *object)
     }
 
   g_clear_object (&self->monitor);
+  g_clear_object (&self->connection);
 
   VALENT_OBJECT_CLASS (valent_gtk_notifications_parent_class)->destroy (object);
 }
@@ -370,6 +499,7 @@ valent_gtk_notifications_finalize (GObject *object)
 
   g_clear_pointer (&self->node_info, g_dbus_node_info_unref);
   g_clear_pointer (&self->active, g_hash_table_unref);
+  g_clear_pointer (&self->app_ids, g_hash_table_unref);
 
   G_OBJECT_CLASS (valent_gtk_notifications_parent_class)->finalize(object);
 }
@@ -379,10 +509,14 @@ valent_gtk_notifications_class_init (ValentGtkNotificationsClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   ValentObjectClass *vobject_class = VALENT_OBJECT_CLASS (klass);
+  ValentNotificationsAdapterClass *adapter_class = VALENT_NOTIFICATIONS_ADAPTER_CLASS (klass);
 
   object_class->finalize = valent_gtk_notifications_finalize;
 
   vobject_class->destroy = valent_gtk_notifications_destroy;
+
+  adapter_class->close_notification = valent_gtk_notifications_close_notification;
+  adapter_class->invoke_action = valent_gtk_notifications_invoke_action;
 }
 
 static void
@@ -399,5 +533,9 @@ valent_gtk_notifications_init (ValentGtkNotifications *self)
                                         g_str_equal,
                                         NULL,
                                         g_object_unref);
+  self->app_ids = g_hash_table_new_full (g_str_hash,
+                                         g_str_equal,
+                                         g_free,
+                                         g_free);
 }
 

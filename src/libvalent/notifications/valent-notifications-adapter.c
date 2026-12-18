@@ -178,3 +178,90 @@ valent_notifications_adapter_notification_removed (ValentNotificationsAdapter *a
   valent_object_destroy (VALENT_OBJECT (notification));
 }
 
+/**
+ * valent_notifications_adapter_close_notification: (virtual close_notification)
+ * @adapter: a `ValentNotificationsAdapter`
+ * @notification: a `ValentNotification`
+ *
+ * Close @notification on @adapter.
+ *
+ * Since: 1.0
+ */
+void
+valent_notifications_adapter_close_notification (ValentNotificationsAdapter *adapter,
+                                                 ValentNotification         *notification)
+{
+  ValentNotificationsAdapterClass *klass;
+
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_NOTIFICATIONS_ADAPTER (adapter));
+  g_return_if_fail (VALENT_IS_NOTIFICATION (notification));
+
+  klass = VALENT_NOTIFICATIONS_ADAPTER_GET_CLASS (adapter);
+  if (klass->close_notification != NULL)
+    klass->close_notification (adapter, notification);
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_notifications_adapter_invoke_action: (virtual invoke_action)
+ * @adapter: a `ValentNotificationsAdapter`
+ * @notification: a `ValentNotification`
+ * @action: an action label
+ *
+ * Invoke @action on @notification.
+ *
+ * Since: 1.0
+ */
+void
+valent_notifications_adapter_invoke_action (ValentNotificationsAdapter *adapter,
+                                            ValentNotification         *notification,
+                                            const char                 *action)
+{
+  ValentNotificationsAdapterClass *klass;
+
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_NOTIFICATIONS_ADAPTER (adapter));
+  g_return_if_fail (VALENT_IS_NOTIFICATION (notification));
+  g_return_if_fail (action != NULL);
+
+  klass = VALENT_NOTIFICATIONS_ADAPTER_GET_CLASS (adapter);
+  if (klass->invoke_action != NULL)
+    klass->invoke_action (adapter, notification, action);
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_notifications_adapter_reply_notification: (virtual reply_notification)
+ * @adapter: a `ValentNotificationsAdapter`
+ * @notification: a `ValentNotification`
+ * @message: a reply message
+ *
+ * Reply to @notification with @message.
+ *
+ * Since: 1.0
+ */
+void
+valent_notifications_adapter_reply_notification (ValentNotificationsAdapter *adapter,
+                                                 ValentNotification         *notification,
+                                                 const char                 *message)
+{
+  ValentNotificationsAdapterClass *klass;
+
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_NOTIFICATIONS_ADAPTER (adapter));
+  g_return_if_fail (VALENT_IS_NOTIFICATION (notification));
+  g_return_if_fail (message != NULL);
+
+  klass = VALENT_NOTIFICATIONS_ADAPTER_GET_CLASS (adapter);
+  if (klass->reply_notification != NULL)
+    klass->reply_notification (adapter, notification, message);
+
+  VALENT_EXIT;
+}
+

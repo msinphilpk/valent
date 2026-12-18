@@ -459,6 +459,53 @@ test_fdo_notifications_source (FdoNotificationsFixture *fixture,
     g_dbus_connection_close_sync (second_conn, NULL, NULL);
   }
 
+  VALENT_TEST_CHECK ("Adapter extracts actions, inline-reply, and closes notifications");
+  {
+    GVariantBuilder actions_builder;
+    GVariantBuilder hints_builder;
+    g_autoptr (GVariant) action_id = NULL;
+    const char * const *actions = NULL;
+
+    g_variant_builder_init (&actions_builder, G_VARIANT_TYPE_STRING_ARRAY);
+    g_variant_builder_add (&actions_builder, "s", "open-url");
+    g_variant_builder_add (&actions_builder, "s", "Open");
+    g_variant_builder_add (&actions_builder, "s", "inline-reply");
+    g_variant_builder_add (&actions_builder, "s", "Reply");
+
+    g_variant_builder_init (&hints_builder, G_VARIANT_TYPE_VARDICT);
+
+    g_dbus_connection_call (fixture->connection,
+                            "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications",
+                            "org.freedesktop.Notifications",
+                            "Notify",
+                            g_variant_new ("(susssasa{sv}i)",
+                                           "Chat App",
+                                           0,
+                                           "",
+                                           "New Message",
+                                           "Hello there",
+                                           &actions_builder,
+                                           &hints_builder,
+                                           -1),
+                            NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
+                            (GAsyncReadyCallback)send_notification_cb,
+                            &action_id);
+
+    valent_test_await_pointer (&action_id);
+    valent_test_await_pointer (&notification);
+
+    actions = valent_notification_get_actions (notification);
+    g_assert_nonnull (actions);
+    g_assert_cmpstr (actions[0], ==, "Open");
+    g_assert_null (actions[1]);
+    g_assert_nonnull (valent_notification_get_reply_id (notification));
+
+    valent_notifications_adapter_close_notification (VALENT_NOTIFICATIONS_ADAPTER (adapter),
+                                                     notification);
+    valent_test_await_nullptr (&notification);
+  }
+
   g_signal_handlers_disconnect_by_data (adapter, &notification);
 }
 

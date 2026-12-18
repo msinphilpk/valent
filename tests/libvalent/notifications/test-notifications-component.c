@@ -75,15 +75,36 @@ test_notifications_component_notification (NotificationsComponentFixture *fixtur
   g_assert_cmpuint (priority, ==, G_NOTIFICATION_PRIORITY_HIGH);
   g_assert_cmpint (time, ==, time_out);
 
-  VALENT_TEST_CHECK ("Notifications can hold action buttons");
-  valent_notification_add_button (notification,
-                                  "Button 1",
-                                  "foo.bar::baz",
-                                  NULL);
+  VALENT_TEST_CHECK ("Notifications can hold action buttons and reply IDs");
+  {
+    const char * const *actions = NULL;
+    const char *action_name = NULL;
+    GVariant *target = NULL;
+
+    valent_notification_add_button (notification,
+                                    "Button 1",
+                                    "foo.bar::baz",
+                                    NULL);
+    valent_notification_set_reply_id (notification, "reply-1");
+
+    actions = valent_notification_get_actions (notification);
+    g_assert_nonnull (actions);
+    g_assert_cmpstr (actions[0], ==, "Button 1");
+    g_assert_null (actions[1]);
+    g_assert_cmpstr (valent_notification_get_reply_id (notification), ==, "reply-1");
+    g_assert_true (valent_notification_lookup_action (notification,
+                                                      "Button 1",
+                                                      &action_name,
+                                                      &target));
+    g_assert_cmpstr (action_name, ==, "foo.bar");
+    g_assert_nonnull (target);
+  }
 
   VALENT_TEST_CHECK ("Notifications can be serialized and deserialized");
   serialized = valent_notification_serialize (notification);
   notification_out = valent_notification_deserialize (serialized);
+  g_assert_cmpstr (valent_notification_get_reply_id (notification_out), ==, "reply-1");
+  g_assert_nonnull (valent_notification_get_actions (notification_out));
 
   VALENT_TEST_CHECK ("Notifications can be hashed and compared");
   g_assert_true (valent_notification_equal (notification, notification_out));

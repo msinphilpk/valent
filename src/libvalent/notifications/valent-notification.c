@@ -24,10 +24,12 @@ struct _ValentNotification
 {
   ValentObject           parent_instance;
 
+  char                 **actions;
   char                  *application;
   char                  *id;
   char                  *body;
   GIcon                 *icon;
+  char                  *reply_id;
   int64_t                time;
   char                  *title;
   char                  *default_action;
@@ -37,11 +39,13 @@ struct _ValentNotification
 };
 
 typedef enum {
-  PROP_APPLICATION = 1,
+  PROP_ACTIONS = 1,
+  PROP_APPLICATION,
   PROP_BODY,
   PROP_ICON,
   PROP_ID,
   PROP_PRIORITY,
+  PROP_REPLY_ID,
   PROP_TIME,
   PROP_TITLE,
 } ValentNotificationProperty;
@@ -130,9 +134,11 @@ valent_notification_finalize (GObject *object)
 {
   ValentNotification *self = VALENT_NOTIFICATION (object);
 
+  g_clear_pointer (&self->actions, g_strfreev);
   g_clear_pointer (&self->application, g_free);
   g_clear_pointer (&self->id, g_free);
   g_clear_pointer (&self->body, g_free);
+  g_clear_pointer (&self->reply_id, g_free);
   g_clear_pointer (&self->title, g_free);
   g_clear_object (&self->icon);
 
@@ -153,6 +159,10 @@ valent_notification_get_property (GObject    *object,
 
   switch ((ValentNotificationProperty)prop_id)
     {
+    case PROP_ACTIONS:
+      g_value_set_boxed (value, valent_notification_get_actions (self));
+      break;
+
     case PROP_APPLICATION:
       g_value_set_string (value, valent_notification_get_application (self));
       break;
@@ -171,6 +181,10 @@ valent_notification_get_property (GObject    *object,
 
     case PROP_PRIORITY:
       g_value_set_enum (value, valent_notification_get_priority (self));
+      break;
+
+    case PROP_REPLY_ID:
+      g_value_set_string (value, valent_notification_get_reply_id (self));
       break;
 
     case PROP_TIME:
@@ -196,6 +210,10 @@ valent_notification_set_property (GObject      *object,
 
   switch ((ValentNotificationProperty)prop_id)
     {
+    case PROP_ACTIONS:
+      valent_notification_set_actions (self, g_value_get_boxed (value));
+      break;
+
     case PROP_APPLICATION:
       valent_notification_set_application (self, g_value_get_string (value));
       break;
@@ -214,6 +232,10 @@ valent_notification_set_property (GObject      *object,
 
     case PROP_PRIORITY:
       valent_notification_set_priority (self, g_value_get_enum (value));
+      break;
+
+    case PROP_REPLY_ID:
+      valent_notification_set_reply_id (self, g_value_get_string (value));
       break;
 
     case PROP_TIME:
@@ -244,6 +266,20 @@ valent_notification_class_init (ValentNotificationClass *klass)
   object_class->finalize = valent_notification_finalize;
   object_class->get_property = valent_notification_get_property;
   object_class->set_property = valent_notification_set_property;
+
+  /**
+   * ValentNotification:actions: (getter get_actions) (setter set_actions)
+   *
+   * The notification action labels.
+   *
+   * Since: 1.0
+   */
+  properties [PROP_ACTIONS] =
+    g_param_spec_boxed ("actions", NULL, NULL,
+                        G_TYPE_STRV,
+                        (G_PARAM_READWRITE |
+                         G_PARAM_EXPLICIT_NOTIFY |
+                         G_PARAM_STATIC_STRINGS));
 
   /**
    * ValentNotification:application: (getter get_application) (setter set_application)
@@ -338,6 +374,20 @@ valent_notification_class_init (ValentNotificationClass *klass)
                          G_PARAM_STATIC_STRINGS));
 
   /**
+   * ValentNotification:reply-id: (getter get_reply_id) (setter set_reply_id)
+   *
+   * The notification reply ID, if repliable.
+   *
+   * Since: 1.0
+   */
+  properties [PROP_REPLY_ID] =
+    g_param_spec_string ("reply-id", NULL, NULL,
+                         NULL,
+                         (G_PARAM_READWRITE |
+                          G_PARAM_EXPLICIT_NOTIFY |
+                          G_PARAM_STATIC_STRINGS));
+
+  /**
    * ValentNotification:title: (getter get_title) (setter set_title)
    *
    * The title of the notification.
@@ -377,6 +427,57 @@ valent_notification_new (const char *title)
     return g_object_new (VALENT_TYPE_NOTIFICATION,
                          "title", title,
                          NULL);
+}
+
+/**
+ * valent_notification_get_actions: (get-property actions)
+ * @notification: a `ValentNotification`
+ *
+ * Get the notification action labels.
+ *
+ * Returns: (transfer none) (nullable) (array zero-terminated=1): action labels
+ *
+ * Since: 1.0
+ */
+const char * const *
+valent_notification_get_actions (ValentNotification *notification)
+{
+  g_return_val_if_fail (VALENT_IS_NOTIFICATION (notification), NULL);
+
+  if (notification->actions == NULL || notification->actions[0] == NULL)
+    return NULL;
+
+  return (const char * const *)notification->actions;
+}
+
+/**
+ * valent_notification_set_actions: (set-property actions)
+ * @notification: a `ValentNotification`
+ * @actions: (nullable) (array zero-terminated=1): action labels
+ *
+ * Set the notification action labels.
+ *
+ * Since: 1.0
+ */
+void
+valent_notification_set_actions (ValentNotification *notification,
+                                 const char * const *actions)
+{
+  g_return_if_fail (VALENT_IS_NOTIFICATION (notification));
+
+  if (notification->actions == NULL && (actions == NULL || actions[0] == NULL))
+    return;
+
+  if (notification->actions != NULL && actions != NULL &&
+      g_strv_equal ((const char * const *)notification->actions, actions))
+    return;
+
+  g_clear_pointer (&notification->actions, g_strfreev);
+
+  if (actions != NULL && actions[0] != NULL)
+    notification->actions = g_strdupv ((char **)actions);
+
+  g_object_notify_by_pspec (G_OBJECT (notification), properties [PROP_ACTIONS]);
 }
 
 /**
@@ -573,6 +674,43 @@ valent_notification_set_priority (ValentNotification    *notification,
 }
 
 /**
+ * valent_notification_get_reply_id: (get-property reply-id)
+ * @notification: a `ValentNotification`
+ *
+ * Get the notification reply ID.
+ *
+ * Returns: (transfer none) (nullable): a reply ID
+ *
+ * Since: 1.0
+ */
+const char *
+valent_notification_get_reply_id (ValentNotification *notification)
+{
+  g_return_val_if_fail (VALENT_IS_NOTIFICATION (notification), NULL);
+
+  return notification->reply_id;
+}
+
+/**
+ * valent_notification_set_reply_id: (set-property reply-id)
+ * @notification: a `ValentNotification`
+ * @reply_id: (nullable): a reply ID
+ *
+ * Set the notification reply ID.
+ *
+ * Since: 1.0
+ */
+void
+valent_notification_set_reply_id (ValentNotification *notification,
+                                  const char         *reply_id)
+{
+  g_return_if_fail (VALENT_IS_NOTIFICATION (notification));
+
+  if (g_set_str (&notification->reply_id, reply_id))
+    g_object_notify_by_pspec (G_OBJECT (notification), properties [PROP_REPLY_ID]);
+}
+
+/**
  * valent_notification_get_time: (get-property time)
  * @notification: a `ValentNotification`
  *
@@ -706,6 +844,60 @@ valent_notification_add_button (ValentNotification *notification,
     }
 
   g_ptr_array_add (notification->buttons, button);
+
+  {
+    g_autoptr (GStrvBuilder) builder = g_strv_builder_new ();
+
+    for (unsigned int i = 0; i < notification->buttons->len; i++)
+      {
+        Button *item = g_ptr_array_index (notification->buttons, i);
+
+        g_strv_builder_add (builder, item->label);
+      }
+
+    g_clear_pointer (&notification->actions, g_strfreev);
+    notification->actions = g_strv_builder_end (builder);
+    g_object_notify_by_pspec (G_OBJECT (notification), properties [PROP_ACTIONS]);
+  }
+}
+
+/**
+ * valent_notification_lookup_action:
+ * @notification: a `ValentNotification`
+ * @label: a button label
+ * @action: (out) (optional) (transfer none) (nullable): the action name
+ * @target: (out) (optional) (transfer none) (nullable): the action target
+ *
+ * Look up the action and target for a button matching @label.
+ *
+ * Returns: %TRUE if a matching button was found, or %FALSE
+ *
+ * Since: 1.0
+ */
+gboolean
+valent_notification_lookup_action (ValentNotification  *notification,
+                                   const char          *label,
+                                   const char         **action,
+                                   GVariant           **target)
+{
+  g_return_val_if_fail (VALENT_IS_NOTIFICATION (notification), FALSE);
+  g_return_val_if_fail (label != NULL, FALSE);
+
+  for (unsigned int i = 0; i < notification->buttons->len; i++)
+    {
+      Button *button = g_ptr_array_index (notification->buttons, i);
+
+      if (g_strcmp0 (button->label, label) == 0)
+        {
+          if (action != NULL)
+            *action = button->action;
+          if (target != NULL)
+            *target = button->target;
+          return TRUE;
+        }
+    }
+
+  return FALSE;
 }
 
 /**
@@ -753,7 +945,7 @@ valent_notification_set_default_action (ValentNotification *notification,
       g_clear_pointer (&notification->default_action_target, g_variant_unref);
 
       if (parameter)
-        notification->default_action_target = g_variant_ref_sink (target);
+        notification->default_action_target = g_variant_ref_sink (parameter);
     }
 }
 
@@ -803,6 +995,10 @@ valent_notification_serialize (ValentNotification *notification)
   g_variant_builder_add (&builder, "{sv}", "priority",
                          valent_notification_get_priority_nick (notification));
 
+  if (notification->reply_id)
+    g_variant_builder_add (&builder, "{sv}", "reply-id",
+                           g_variant_new_string (notification->reply_id));
+
   if (notification->default_action)
     {
       g_variant_builder_add (&builder, "{sv}", "default-action",
@@ -831,6 +1027,11 @@ valent_notification_serialize (ValentNotification *notification)
       g_variant_builder_add (&builder, "{sv}", "buttons",
                              g_variant_builder_end (&actions_builder));
     }
+  else if (notification->actions && notification->actions[0] != NULL)
+    {
+      g_variant_builder_add (&builder, "{sv}", "actions",
+                             g_variant_new_strv ((const char * const *)notification->actions, -1));
+    }
 
   return g_variant_builder_end (&builder);
 }
@@ -854,7 +1055,8 @@ valent_notification_deserialize (GVariant *variant)
   g_autoptr (GVariant) props = NULL;
   g_autoptr (GVariant) icon = NULL;
   g_autoptr (GVariant) buttons = NULL;
-  const char *id, *title, *body, *priority, *application;
+  g_auto (GStrv) actions = NULL;
+  const char *id, *title, *body, *priority, *application, *reply_id;
   const char *default_action;
 
   g_return_val_if_fail (g_variant_check_format_string (variant, "a{sv}", FALSE), NULL);
@@ -885,6 +1087,9 @@ valent_notification_deserialize (GVariant *variant)
 
   if (g_variant_lookup (props, "priority", "&s", &priority))
     valent_notification_set_priority_nick (notification, priority);
+
+  if (g_variant_lookup (props, "reply-id", "&s", &reply_id))
+    valent_notification_set_reply_id (notification, reply_id);
 
   if (g_variant_lookup (props, "default-action", "&s", &default_action))
     {
@@ -917,6 +1122,10 @@ valent_notification_deserialize (GVariant *variant)
           target = g_variant_lookup_value (button, "target", NULL);
           valent_notification_add_button (notification, label, action, target);
         }
+    }
+  else if (g_variant_lookup (props, "actions", "^as", &actions))
+    {
+      valent_notification_set_actions (notification, (const char * const *)actions);
     }
 
   return notification;

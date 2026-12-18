@@ -195,6 +195,15 @@ test_gtk_notifications_source (GtkNotificationsFixture *fixture,
   remove_notification (fixture);
   valent_test_await_nullptr (&notification);
 
+  VALENT_TEST_CHECK ("Adapter can close notifications");
+  add_notification (fixture);
+  valent_test_await_pointer (&notification);
+  g_assert_true (VALENT_IS_NOTIFICATION (notification));
+
+  valent_notifications_adapter_close_notification (VALENT_NOTIFICATIONS_ADAPTER (adapter),
+                                                   notification);
+  valent_test_await_nullptr (&notification);
+
   g_signal_handlers_disconnect_by_data (adapter, &notification);
 }
 

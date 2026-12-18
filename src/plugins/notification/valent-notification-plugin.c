@@ -47,7 +47,11 @@ static void valent_notification_plugin_send_notification           (ValentNotifi
                                                                     const char               *appName,
                                                                     const char               *title,
                                                                     const char               *body,
-                                                                    GIcon                    *icon);
+                                                                    GIcon                    *icon,
+                                                                    const char * const       *actions,
+                                                                    const char               *reply_id,
+                                                                    gboolean                  silent);
+static void valent_notification_plugin_send_active_notifications    (ValentNotificationPlugin *self);
 static void valent_notification_plugin_show_notification           (ValentNotificationPlugin *self,
                                                                     JsonNode                 *packet,
                                                                     GIcon                    *gicon);
@@ -56,6 +60,72 @@ static void valent_notification_plugin_show_notification           (ValentNotifi
 /*
  * ValentNotifications Callbacks
  */
+static gboolean
+valent_notification_plugin_should_forward (ValentNotificationPlugin *self,
+                                           ValentNotification       *notification)
+{
+  GSettings *settings;
+  const char *application;
+  g_auto (GStrv) deny = NULL;
+
+  g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
+  g_assert (VALENT_IS_NOTIFICATION (notification));
+
+  settings = valent_extension_get_settings (VALENT_EXTENSION (self));
+
+  if (!g_settings_get_boolean (settings, "forward-notifications"))
+    return FALSE;
+
+  if (!g_settings_get_boolean (settings, "forward-when-active") &&
+      valent_session_get_active (self->session))
+    return FALSE;
+
+  application = valent_notification_get_application (notification);
+  deny = g_settings_get_strv (settings, "forward-deny");
+
+  if (application && g_strv_contains ((const char * const *)deny, application))
+    return FALSE;
+
+  return TRUE;
+}
+
+static gboolean
+valent_notification_plugin_find_notification (ValentNotificationPlugin    *self,
+                                              const char                  *id,
+                                              const char                  *reply_id,
+                                              ValentNotificationsAdapter **adapter_out,
+                                              ValentNotification         **notification_out)
+{
+  GListModel *adapters = G_LIST_MODEL (self->notifications);
+  unsigned int n_adapters;
+
+  g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
+
+  n_adapters = g_list_model_get_n_items (adapters);
+  for (unsigned int i = 0; i < n_adapters; i++)
+    {
+      g_autoptr (GListModel) adapter = g_list_model_get_item (adapters, i);
+      unsigned int n_notifications = g_list_model_get_n_items (adapter);
+
+      for (unsigned int j = 0; j < n_notifications; j++)
+        {
+          g_autoptr (ValentNotification) item = g_list_model_get_item (adapter, j);
+
+          if ((id != NULL && g_strcmp0 (valent_notification_get_id (item), id) == 0) ||
+              (reply_id != NULL && g_strcmp0 (valent_notification_get_reply_id (item), reply_id) == 0))
+            {
+              if (adapter_out != NULL)
+                *adapter_out = g_object_ref (VALENT_NOTIFICATIONS_ADAPTER (adapter));
+              if (notification_out != NULL)
+                *notification_out = g_object_ref (item);
+              return TRUE;
+            }
+        }
+    }
+
+  return FALSE;
+}
+
 static void
 on_notification_removed (ValentNotificationPlugin *self,
                          ValentNotification       *notification)
@@ -70,29 +140,14 @@ on_notification_removed (ValentNotificationPlugin *self,
 }
 
 static void
-on_notification_added (ValentNotificationPlugin *self,
-                       ValentNotification       *notification)
+valent_notification_plugin_forward_notification (ValentNotificationPlugin *self,
+                                                 ValentNotification       *notification,
+                                                 gboolean                  silent)
 {
-  GSettings *settings;
-  const char *application;
-  g_auto (GStrv) deny = NULL;
-
   g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
   g_assert (VALENT_IS_NOTIFICATION (notification));
 
-  settings = valent_extension_get_settings (VALENT_EXTENSION (self));
-
-  if (!g_settings_get_boolean (settings, "forward-notifications"))
-    return;
-
-  if (!g_settings_get_boolean (settings, "forward-when-active") &&
-      valent_session_get_active (self->session))
-    return;
-
-  application = valent_notification_get_application (notification);
-  deny = g_settings_get_strv (settings, "forward-deny");
-
-  if (application && g_strv_contains ((const char * const *)deny, application))
+  if (!valent_notification_plugin_should_forward (self, notification))
     return;
 
   valent_notification_plugin_send_notification (self,
@@ -100,14 +155,57 @@ on_notification_added (ValentNotificationPlugin *self,
                                                 valent_notification_get_application (notification),
                                                 valent_notification_get_title (notification),
                                                 valent_notification_get_body (notification),
-                                                valent_notification_get_icon (notification));
+                                                valent_notification_get_icon (notification),
+                                                valent_notification_get_actions (notification),
+                                                valent_notification_get_reply_id (notification),
+                                                silent);
 
-  // TODO: avoid relying on the destroy signal with a state property
-  g_signal_connect_object (notification,
-                           "destroy",
-                           G_CALLBACK (on_notification_removed),
-                           self,
-                           G_CONNECT_SWAPPED);
+  if (g_signal_handler_find (notification,
+                             G_SIGNAL_MATCH_FUNC | G_SIGNAL_MATCH_DATA,
+                             0, 0, NULL,
+                             on_notification_removed,
+                             self) == 0)
+    {
+      // TODO: avoid relying on the destroy signal with a state property
+      g_signal_connect_object (notification,
+                               "destroy",
+                               G_CALLBACK (on_notification_removed),
+                               self,
+                               G_CONNECT_SWAPPED);
+    }
+}
+
+static void
+on_notification_added (ValentNotificationPlugin *self,
+                       ValentNotification       *notification)
+{
+  g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
+  g_assert (VALENT_IS_NOTIFICATION (notification));
+
+  valent_notification_plugin_forward_notification (self, notification, FALSE);
+}
+
+static void
+valent_notification_plugin_send_active_notifications (ValentNotificationPlugin *self)
+{
+  GListModel *adapters = G_LIST_MODEL (self->notifications);
+  unsigned int n_adapters;
+
+  g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
+
+  n_adapters = g_list_model_get_n_items (adapters);
+  for (unsigned int i = 0; i < n_adapters; i++)
+    {
+      g_autoptr (GListModel) adapter = g_list_model_get_item (adapters, i);
+      unsigned int n_notifications = g_list_model_get_n_items (adapter);
+
+      for (unsigned int j = 0; j < n_notifications; j++)
+        {
+          g_autoptr (ValentNotification) notification = g_list_model_get_item (adapter, j);
+
+          valent_notification_plugin_forward_notification (self, notification, TRUE);
+        }
+    }
 }
 
 static void
@@ -141,7 +239,7 @@ on_adapters_changed (GListModel               *list,
 
   for (unsigned int i = 0; i < added; i++)
     {
-      g_autoptr (ValentMediaAdapter) adapter = NULL;
+      g_autoptr (ValentNotificationsAdapter) adapter = NULL;
 
       adapter = g_list_model_get_item (list, position + i);
       g_signal_connect_object (adapter,
@@ -149,8 +247,6 @@ on_adapters_changed (GListModel               *list,
                                G_CALLBACK (on_notifications_changed),
                                self,
                                G_CONNECT_DEFAULT);
-
-      // TODO: send existing notifications, with some heuristic for duplicates
     }
 }
 
@@ -186,7 +282,7 @@ valent_notification_plugin_watch_notifications (ValentNotificationPlugin *self,
       n_adapters = g_list_model_get_n_items (G_LIST_MODEL (notifications));
       for (unsigned int i = 0; i < n_adapters; i++)
         {
-          g_autoptr (ValentMediaAdapter) adapter = NULL;
+          g_autoptr (ValentNotificationsAdapter) adapter = NULL;
           unsigned int n_notifications = 0;
 
           adapter = g_list_model_get_item (G_LIST_MODEL (notifications), i);
@@ -197,7 +293,7 @@ valent_notification_plugin_watch_notifications (ValentNotificationPlugin *self,
             {
               g_autoptr (ValentNotification) notification = NULL;
 
-              notification = g_list_model_get_item (G_LIST_MODEL (adapter), i);
+              notification = g_list_model_get_item (G_LIST_MODEL (adapter), j);
               g_signal_handlers_disconnect_by_data (notification, self);
             }
         }
@@ -551,30 +647,92 @@ static void
 valent_notification_plugin_handle_notification_action (ValentNotificationPlugin *self,
                                                        JsonNode                 *packet)
 {
+  const char *key = NULL;
+  const char *action = NULL;
+  g_autoptr (ValentNotificationsAdapter) adapter = NULL;
+  g_autoptr (ValentNotification) notification = NULL;
+
   g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
 
-  VALENT_NOTE ("TODO: kdeconnect.notification.action");
+  if (!valent_packet_get_string (packet, "key", &key) || *key == '\0')
+    {
+      g_debug ("%s(): expected \"key\" field holding a string",
+               G_STRFUNC);
+      return;
+    }
+
+  if (!valent_packet_get_string (packet, "action", &action) || *action == '\0')
+    {
+      g_debug ("%s(): expected \"action\" field holding a string",
+               G_STRFUNC);
+      return;
+    }
+
+  if (valent_notification_plugin_find_notification (self, key, NULL, &adapter, &notification))
+    valent_notifications_adapter_invoke_action (adapter, notification, action);
+  else
+    g_debug ("%s(): notification \"%s\" not found", G_STRFUNC, key);
 }
 
 static void
 valent_notification_plugin_handle_notification_reply (ValentNotificationPlugin *self,
                                                       JsonNode                 *packet)
 {
+  const char *reply_id = NULL;
+  const char *message = NULL;
+  g_autoptr (ValentNotificationsAdapter) adapter = NULL;
+  g_autoptr (ValentNotification) notification = NULL;
+
   g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
 
-  VALENT_NOTE ("TODO: kdeconnect.notification.reply");
+  if (!valent_packet_get_string (packet, "requestReplyId", &reply_id) || *reply_id == '\0')
+    {
+      g_debug ("%s(): expected \"requestReplyId\" field holding a string",
+               G_STRFUNC);
+      return;
+    }
+
+  if (!valent_packet_get_string (packet, "message", &message))
+    {
+      g_debug ("%s(): expected \"message\" field holding a string",
+               G_STRFUNC);
+      return;
+    }
+
+  if (valent_notification_plugin_find_notification (self, NULL, reply_id, &adapter, &notification))
+    valent_notifications_adapter_reply_notification (adapter, notification, message);
+  else
+    g_debug ("%s(): repliable notification \"%s\" not found", G_STRFUNC, reply_id);
 }
 
 static void
 valent_notification_plugin_handle_notification_request (ValentNotificationPlugin *self,
                                                         JsonNode                 *packet)
 {
+  const char *id = NULL;
+  gboolean request = FALSE;
+
   g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
   g_assert (VALENT_IS_PACKET (packet));
 
-  VALENT_NOTE ("TODO: kdeconnect.notification.request");
+  if (valent_packet_get_string (packet, "cancel", &id) && *id != '\0')
+    {
+      g_autoptr (ValentNotificationsAdapter) adapter = NULL;
+      g_autoptr (ValentNotification) notification = NULL;
+
+      if (valent_notification_plugin_find_notification (self, id, NULL, &adapter, &notification))
+        {
+          g_signal_handlers_disconnect_by_func (notification,
+                                                on_notification_removed,
+                                                self);
+          valent_notifications_adapter_close_notification (adapter, notification);
+        }
+    }
+
+  if (valent_packet_get_boolean (packet, "request", &request) && request)
+    valent_notification_plugin_send_active_notifications (self);
 }
 
 static void
@@ -667,6 +825,9 @@ valent_notification_plugin_send_notification_with_icon (ValentNotificationPlugin
  * @title: (nullable): the notification title
  * @body: (nullable): the notification body
  * @icon: (nullable): a `GIcon`
+ * @actions: (nullable) (array zero-terminated=1): action labels
+ * @reply_id: (nullable): a reply UUID
+ * @silent: whether this notification is preexisting
  *
  * Send a notification to the remote device.
  */
@@ -676,7 +837,10 @@ valent_notification_plugin_send_notification (ValentNotificationPlugin *self,
                                               const char               *appName,
                                               const char               *title,
                                               const char               *body,
-                                              GIcon                    *icon)
+                                              GIcon                    *icon,
+                                              const char * const       *actions,
+                                              const char               *reply_id,
+                                              gboolean                  silent)
 {
   g_autoptr (JsonBuilder) builder = NULL;
   g_autoptr (JsonNode) packet = NULL;
@@ -701,9 +865,30 @@ valent_notification_plugin_send_notification (ValentNotificationPlugin *self,
   json_builder_set_member_name (builder, "body");
   json_builder_add_string_value (builder, body ? body : "");
 
-  ticker = g_strdup_printf ("%s: %s", title, body);
+  ticker = g_strdup_printf ("%s: %s", title ? title : "", body ? body : "");
   json_builder_set_member_name (builder, "ticker");
   json_builder_add_string_value (builder, ticker);
+
+  if (actions != NULL && actions[0] != NULL)
+    {
+      json_builder_set_member_name (builder, "actions");
+      json_builder_begin_array (builder);
+      for (size_t i = 0; actions[i] != NULL; i++)
+        json_builder_add_string_value (builder, actions[i]);
+      json_builder_end_array (builder);
+    }
+
+  if (reply_id != NULL && *reply_id != '\0')
+    {
+      json_builder_set_member_name (builder, "requestReplyId");
+      json_builder_add_string_value (builder, reply_id);
+    }
+
+  if (silent)
+    {
+      json_builder_set_member_name (builder, "silent");
+      json_builder_add_boolean_value (builder, TRUE);
+    }
 
   packet = valent_packet_end (&builder);
 
@@ -824,6 +1009,7 @@ notification_send_action (GSimpleAction *action,
                           gpointer       user_data)
 {
   ValentNotificationPlugin *self = VALENT_NOTIFICATION_PLUGIN (user_data);
+  g_autoptr (ValentNotification) notification = NULL;
   GVariantDict dict;
   g_autofree char *id = NULL;
   const char *app = NULL;
@@ -831,9 +1017,12 @@ notification_send_action (GSimpleAction *action,
   const char *body = NULL;
   g_autoptr (GVariant) iconv = NULL;
   g_autoptr (GIcon) icon = NULL;
+  const char * const *notif_actions = NULL;
+  const char *reply_id = NULL;
 
   g_assert (VALENT_IS_NOTIFICATION_PLUGIN (self));
 
+  notification = valent_notification_deserialize (parameter);
   g_variant_dict_init (&dict, parameter);
 
   /* Use a random ID as a fallback */
@@ -850,7 +1039,21 @@ notification_send_action (GSimpleAction *action,
   if (iconv != NULL)
     icon = g_icon_deserialize (iconv);
 
-  valent_notification_plugin_send_notification (self, id, app, title, body, icon);
+  if (notification != NULL)
+    {
+      notif_actions = valent_notification_get_actions (notification);
+      reply_id = valent_notification_get_reply_id (notification);
+    }
+
+  valent_notification_plugin_send_notification (self,
+                                                id,
+                                                app,
+                                                title,
+                                                body,
+                                                icon,
+                                                notif_actions,
+                                                reply_id,
+                                                FALSE);
 
   g_variant_dict_clear (&dict);
 }
@@ -881,11 +1084,11 @@ valent_notification_plugin_update_state (ValentDevicePlugin *plugin,
   valent_extension_toggle_actions (VALENT_EXTENSION (plugin), available);
   valent_notification_plugin_watch_notifications (self, available);
 
-  /* Request Notifications */
+  /* Request and send Notifications */
   if (available)
     {
       valent_notification_plugin_request_notifications (self);
-      VALENT_NOTE ("TODO: send active notifications");
+      valent_notification_plugin_send_active_notifications (self);
     }
 }
 

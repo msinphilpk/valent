@@ -5,6 +5,8 @@
 
 #include "config.h"
 
+#include <errno.h>
+
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 #include <valent.h>
@@ -22,6 +24,7 @@ struct _ValentFdoNotifications
 
   GHashTable                 *active;
   GHashTable                 *pending;
+  GDBusConnection            *connection;
   GDBusConnection            *monitor;
   char                       *name_owner;
   unsigned int                name_owner_id;
@@ -290,6 +293,37 @@ valent_fdo_notifications_notify_main (gpointer data)
   valent_notification_set_application (notification, resolved_app);
   valent_notification_set_title (notification, summary);
   valent_notification_set_body (notification, body);
+
+  if (actions != NULL)
+    {
+      g_autoptr (GStrvBuilder) actions_builder = g_strv_builder_new ();
+      g_auto (GStrv) action_labels = NULL;
+      size_t n_actions = g_variant_n_children (actions);
+
+      for (size_t i = 0; i + 1 < n_actions; i += 2)
+        {
+          const char *key = NULL;
+          const char *label = NULL;
+
+          g_variant_get_child (actions, i, "&s", &key);
+          g_variant_get_child (actions, i + 1, "&s", &label);
+
+          if (g_strcmp0 (key, "inline-reply") == 0)
+            {
+              g_autofree char *reply_id = g_uuid_string_random ();
+
+              valent_notification_set_reply_id (notification, reply_id);
+            }
+          else if (key != NULL && *key != '\0' && label != NULL && *label != '\0')
+            {
+              g_strv_builder_add (actions_builder, label);
+            }
+        }
+
+      action_labels = g_strv_builder_end (actions_builder);
+      if (action_labels != NULL && action_labels[0] != NULL)
+        valent_notification_set_actions (notification, (const char * const *)action_labels);
+    }
 
   /* This ordering is required by the specification.
    * See: https://specifications.freedesktop.org/notification-spec/latest/icons-and-images.html
@@ -658,6 +692,7 @@ valent_fdo_notifications_init_async (GAsyncInitable             *initable,
                                      GAsyncReadyCallback         callback,
                                      gpointer                    user_data)
 {
+  ValentFdoNotifications *self = VALENT_FDO_NOTIFICATIONS (initable);
   g_autoptr (GTask) task = NULL;
   g_autofree char *address = NULL;
   g_autoptr (GError) error = NULL;
@@ -683,6 +718,8 @@ valent_fdo_notifications_init_async (GAsyncInitable             *initable,
       return;
     }
 
+  self->connection = g_bus_get_sync (G_BUS_TYPE_SESSION, cancellable, NULL);
+
   g_dbus_connection_new_for_address (address,
                                      G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
                                      G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
@@ -696,6 +733,79 @@ static void
 g_async_initable_iface_init (GAsyncInitableIface *iface)
 {
   iface->init_async = valent_fdo_notifications_init_async;
+}
+
+/*
+ * ValentNotificationsAdapter
+ */
+static void
+close_notification_cb (GDBusConnection *connection,
+                       GAsyncResult    *result,
+                       gpointer         user_data)
+{
+  g_autoptr (GVariant) reply = NULL;
+  g_autoptr (GError) error = NULL;
+
+  reply = g_dbus_connection_call_finish (connection, result, &error);
+  if (reply == NULL && !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    g_debug ("%s(): %s", G_STRFUNC, error->message);
+}
+
+static void
+valent_fdo_notifications_close_notification (ValentNotificationsAdapter *adapter,
+                                             ValentNotification         *notification)
+{
+  ValentFdoNotifications *self = VALENT_FDO_NOTIFICATIONS (adapter);
+  const char *id_str;
+  uint64_t id;
+  char *endptr = NULL;
+
+  g_assert (VALENT_IS_FDO_NOTIFICATIONS (self));
+  g_assert (VALENT_IS_NOTIFICATION (notification));
+
+  if (self->connection == NULL)
+    return;
+
+  id_str = valent_notification_get_id (notification);
+  errno = 0;
+  id = g_ascii_strtoull (id_str, &endptr, 10);
+  if (errno != 0 || endptr == id_str || *endptr != '\0' || id > G_MAXUINT32)
+    {
+      g_debug ("%s(): invalid freedesktop notification id \"%s\"",
+               G_STRFUNC, id_str);
+      return;
+    }
+
+  g_dbus_connection_call (self->connection,
+                          "org.freedesktop.Notifications",
+                          "/org/freedesktop/Notifications",
+                          "org.freedesktop.Notifications",
+                          "CloseNotification",
+                          g_variant_new ("(u)", (uint32_t)id),
+                          NULL,
+                          G_DBUS_CALL_FLAGS_NONE,
+                          -1,
+                          NULL,
+                          (GAsyncReadyCallback)close_notification_cb,
+                          NULL);
+}
+
+static void
+valent_fdo_notifications_invoke_action (ValentNotificationsAdapter *adapter,
+                                        ValentNotification         *notification,
+                                        const char                 *action)
+{
+  g_debug ("%s(): org.freedesktop.Notifications does not support remote action invocation",
+           G_STRFUNC);
+}
+
+static void
+valent_fdo_notifications_reply_notification (ValentNotificationsAdapter *adapter,
+                                             ValentNotification         *notification,
+                                             const char                 *message)
+{
+  g_debug ("%s(): org.freedesktop.Notifications does not support remote replies",
+           G_STRFUNC);
 }
 
 /*
@@ -726,6 +836,8 @@ valent_fdo_notifications_destroy (ValentObject *object)
       g_clear_object (&self->monitor);
     }
 
+  g_clear_object (&self->connection);
+
   VALENT_OBJECT_CLASS (valent_fdo_notifications_parent_class)->destroy (object);
 }
 
@@ -748,10 +860,15 @@ valent_fdo_notifications_class_init (ValentFdoNotificationsClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   ValentObjectClass *vobject_class = VALENT_OBJECT_CLASS (klass);
+  ValentNotificationsAdapterClass *adapter_class = VALENT_NOTIFICATIONS_ADAPTER_CLASS (klass);
 
   object_class->finalize = valent_fdo_notifications_finalize;
 
   vobject_class->destroy = valent_fdo_notifications_destroy;
+
+  adapter_class->close_notification = valent_fdo_notifications_close_notification;
+  adapter_class->invoke_action = valent_fdo_notifications_invoke_action;
+  adapter_class->reply_notification = valent_fdo_notifications_reply_notification;
 }
 
 static void

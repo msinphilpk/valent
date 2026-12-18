@@ -10,6 +10,8 @@
 #include <valent.h>
 #include <libvalent-test.h>
 
+#include "valent-mock-notifications-adapter.h"
+
 
 static ValentNotificationsAdapter *adapter = NULL;
 
@@ -20,6 +22,21 @@ notification_plugin_fixture_set_up (ValentTestFixture *fixture,
   valent_test_fixture_init (fixture, user_data);
 
   adapter = valent_test_await_adapter (valent_notifications_get_default ());
+}
+
+static void
+notification_plugin_fixture_tear_down (ValentTestFixture *fixture,
+                                       gconstpointer      user_data)
+{
+  valent_test_fixture_clear (fixture, user_data);
+
+  while (g_list_model_get_n_items (G_LIST_MODEL (adapter)) > 0)
+    {
+      g_autoptr (ValentNotification) item = NULL;
+
+      item = g_list_model_get_item (G_LIST_MODEL (adapter), 0);
+      valent_notifications_adapter_notification_removed (adapter, item);
+    }
 }
 
 static void
@@ -212,6 +229,132 @@ test_notification_plugin_send_notification (ValentTestFixture *fixture,
   v_assert_packet_type (packet, "kdeconnect.notification.request");
   v_assert_packet_cmpstr (packet, "cancel", ==, "test-id");
   json_node_unref (packet);
+
+  VALENT_TEST_CHECK ("Plugin forwards notifications with actions and reply-id");
+  {
+    g_autoptr (ValentNotification) action_notif = NULL;
+    JsonArray *actions = NULL;
+
+    action_notif = valent_notification_new ("Action Title");
+    valent_notification_set_id (action_notif, "action-id");
+    valent_notification_set_application (action_notif, "Action App");
+    valent_notification_set_body (action_notif, "Action Body");
+    valent_notification_add_button (action_notif, "Action One", "app.one", NULL);
+    valent_notification_add_button (action_notif, "Action Two", "app.two", NULL);
+    valent_notification_set_reply_id (action_notif, "reply-uuid-1");
+    valent_notifications_adapter_notification_added (adapter, action_notif);
+
+    packet = valent_test_fixture_expect_packet (fixture);
+    v_assert_packet_type (packet, "kdeconnect.notification");
+    v_assert_packet_cmpstr (packet, "id", ==, "action-id");
+    v_assert_packet_cmpstr (packet, "requestReplyId", ==, "reply-uuid-1");
+    g_assert_true (valent_packet_get_array (packet, "actions", &actions));
+    g_assert_cmpuint (json_array_get_length (actions), ==, 2);
+    g_assert_cmpstr (json_array_get_string_element (actions, 0), ==, "Action One");
+    g_assert_cmpstr (json_array_get_string_element (actions, 1), ==, "Action Two");
+    json_node_unref (packet);
+
+    valent_notifications_adapter_notification_removed (adapter, action_notif);
+    packet = valent_test_fixture_expect_packet (fixture);
+    v_assert_packet_type (packet, "kdeconnect.notification.request");
+    v_assert_packet_cmpstr (packet, "cancel", ==, "action-id");
+    json_node_unref (packet);
+  }
+}
+
+static void
+test_notification_plugin_incoming_control (ValentTestFixture *fixture,
+                                           gconstpointer      user_data)
+{
+  ValentMockNotificationsAdapter *mock_adapter = VALENT_MOCK_NOTIFICATIONS_ADAPTER (adapter);
+  JsonNode *packet;
+  g_autoptr (ValentNotification) notification = NULL;
+
+  g_settings_set_boolean (fixture->settings, "forward-when-active", TRUE);
+
+  notification = valent_notification_new ("Active Title");
+  valent_notification_set_id (notification, "active-id");
+  valent_notification_set_application (notification, "Active App");
+  valent_notification_set_body (notification, "Active Body");
+  valent_notification_add_button (notification, "Open", "app.open", NULL);
+  valent_notification_set_reply_id (notification, "reply-id-1");
+  valent_notifications_adapter_notification_added (adapter, notification);
+
+  VALENT_TEST_CHECK ("Plugin requests and sends active notifications on connect");
+  valent_test_fixture_connect (fixture);
+
+  packet = valent_test_fixture_expect_packet (fixture);
+  v_assert_packet_type (packet, "kdeconnect.notification.request");
+  v_assert_packet_true (packet, "request");
+  json_node_unref (packet);
+
+  packet = valent_test_fixture_expect_packet (fixture);
+  v_assert_packet_type (packet, "kdeconnect.notification");
+  v_assert_packet_cmpstr (packet, "id", ==, "active-id");
+  v_assert_packet_true (packet, "silent");
+  json_node_unref (packet);
+
+  VALENT_TEST_CHECK ("Plugin handles kdeconnect.notification.request (`request: true`)");
+  packet = valent_test_fixture_lookup_packet (fixture, "notification-request");
+  valent_test_fixture_handle_packet (fixture, packet);
+
+  packet = valent_test_fixture_expect_packet (fixture);
+  v_assert_packet_type (packet, "kdeconnect.notification");
+  v_assert_packet_cmpstr (packet, "id", ==, "active-id");
+  v_assert_packet_true (packet, "silent");
+  json_node_unref (packet);
+
+  VALENT_TEST_CHECK ("Plugin handles kdeconnect.notification.action");
+  {
+    g_autoptr (JsonBuilder) action_builder = NULL;
+
+    valent_packet_init (&action_builder, "kdeconnect.notification.action");
+    json_builder_set_member_name (action_builder, "key");
+    json_builder_add_string_value (action_builder, "active-id");
+    json_builder_set_member_name (action_builder, "action");
+    json_builder_add_string_value (action_builder, "Open");
+    packet = valent_packet_end (&action_builder);
+    valent_test_fixture_handle_packet (fixture, packet);
+    json_node_unref (packet);
+  }
+
+  g_assert_cmpstr (valent_mock_notifications_adapter_get_last_action_id (mock_adapter),
+                   ==, "active-id");
+  g_assert_cmpstr (valent_mock_notifications_adapter_get_last_action_name (mock_adapter),
+                   ==, "Open");
+
+  VALENT_TEST_CHECK ("Plugin handles kdeconnect.notification.reply");
+  {
+    g_autoptr (JsonBuilder) reply_builder = NULL;
+
+    valent_packet_init (&reply_builder, "kdeconnect.notification.reply");
+    json_builder_set_member_name (reply_builder, "requestReplyId");
+    json_builder_add_string_value (reply_builder, "reply-id-1");
+    json_builder_set_member_name (reply_builder, "message");
+    json_builder_add_string_value (reply_builder, "Hello from phone");
+    packet = valent_packet_end (&reply_builder);
+    valent_test_fixture_handle_packet (fixture, packet);
+    json_node_unref (packet);
+  }
+
+  g_assert_cmpstr (valent_mock_notifications_adapter_get_last_reply_id (mock_adapter),
+                   ==, "reply-id-1");
+  g_assert_cmpstr (valent_mock_notifications_adapter_get_last_reply_text (mock_adapter),
+                   ==, "Hello from phone");
+
+  VALENT_TEST_CHECK ("Plugin handles kdeconnect.notification.request (`cancel`)");
+  {
+    g_autoptr (JsonBuilder) cancel_builder = NULL;
+
+    valent_packet_init (&cancel_builder, "kdeconnect.notification.request");
+    json_builder_set_member_name (cancel_builder, "cancel");
+    json_builder_add_string_value (cancel_builder, "active-id");
+    packet = valent_packet_end (&cancel_builder);
+    valent_test_fixture_handle_packet (fixture, packet);
+    json_node_unref (packet);
+  }
+
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (adapter)), ==, 0);
 }
 
 static void
@@ -345,25 +488,31 @@ main (int   argc,
               ValentTestFixture, path,
               notification_plugin_fixture_set_up,
               test_notification_plugin_basic,
-              valent_test_fixture_clear);
+              notification_plugin_fixture_tear_down);
 
   g_test_add ("/plugins/notification/handle-notification",
               ValentTestFixture, path,
               notification_plugin_fixture_set_up,
               test_notification_plugin_handle_notification,
-              valent_test_fixture_clear);
+              notification_plugin_fixture_tear_down);
 
   g_test_add ("/plugins/notification/send-notification",
               ValentTestFixture, path,
               notification_plugin_fixture_set_up,
               test_notification_plugin_send_notification,
-              valent_test_fixture_clear);
+              notification_plugin_fixture_tear_down);
 
   g_test_add ("/plugins/notification/actions",
               ValentTestFixture, path,
               notification_plugin_fixture_set_up,
               test_notification_plugin_actions,
-              valent_test_fixture_clear);
+              notification_plugin_fixture_tear_down);
+
+  g_test_add ("/plugins/notification/incoming-control",
+              ValentTestFixture, path,
+              notification_plugin_fixture_set_up,
+              test_notification_plugin_incoming_control,
+              notification_plugin_fixture_tear_down);
 
   g_test_add ("/plugins/notification/fuzz",
               ValentTestFixture, path,

@@ -27,8 +27,18 @@ struct _ValentNotificationsAdapterClass
   void                   (*notification_removed) (ValentNotificationsAdapter *adapter,
                                                   ValentNotification         *notification);
 
+  /* virtual functions */
+  void                   (*close_notification)   (ValentNotificationsAdapter *adapter,
+                                                  ValentNotification         *notification);
+  void                   (*invoke_action)        (ValentNotificationsAdapter *adapter,
+                                                  ValentNotification         *notification,
+                                                  const char                 *action);
+  void                   (*reply_notification)   (ValentNotificationsAdapter *adapter,
+                                                  ValentNotification         *notification,
+                                                  const char                 *message);
+
   /*< private >*/
-  gpointer               padding[8];
+  gpointer               padding[5];
 };
 
 VALENT_AVAILABLE_IN_1_0
@@ -37,6 +47,17 @@ void  valent_notifications_adapter_notification_added   (ValentNotificationsAdap
 VALENT_AVAILABLE_IN_1_0
 void  valent_notifications_adapter_notification_removed (ValentNotificationsAdapter *adapter,
                                                          ValentNotification         *notification);
+VALENT_AVAILABLE_IN_1_0
+void  valent_notifications_adapter_close_notification   (ValentNotificationsAdapter *adapter,
+                                                         ValentNotification         *notification);
+VALENT_AVAILABLE_IN_1_0
+void  valent_notifications_adapter_invoke_action        (ValentNotificationsAdapter *adapter,
+                                                         ValentNotification         *notification,
+                                                         const char                 *action);
+VALENT_AVAILABLE_IN_1_0
+void  valent_notifications_adapter_reply_notification   (ValentNotificationsAdapter *adapter,
+                                                         ValentNotification         *notification,
+                                                         const char                 *message);
 
 G_END_DECLS
 
