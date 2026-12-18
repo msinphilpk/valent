@@ -11,6 +11,35 @@ commits since 2026-03-15).
 
 ## Session log and next steps
 
+### 2026-12-18 (session 11)
+
+* Completed **Phase 3 (Feature completeness and UX)** (excluding optional `#993`):
+  * **Notifications (`1382fff1`):** implemented incoming
+    `kdeconnect.notification.action`, `.reply`, and `.request` handling and
+    outgoing action/reply/active-notification forwarding across
+    `ValentNotification`, `ValentNotificationsAdapter`, `ValentFdoNotifications`,
+    `ValentGtkNotifications`, `ValentNotificationPlugin`, and unit tests.
+  * **#576 Unpaired device removal (`b81f7b47`):** added
+    `valent_device_manager_remove_device()`, `device.remove` action, and UI
+    removal actions in `ValentDevicePage` with device/manager/UI tests.
+  * **#463 / #1014 / #892 Telephony & SMS (`8eacfb3a`):** fixed telephony volume
+    restoration and attenuation checks, fixed group SMS thread SPARQL queries
+    and sidebar/conversation participant resolution, replaced sync SMS
+    attachment reads with async I/O and safe cancellation, and expanded SMS and
+    telephony unit tests.
+  * **#917 / #856 / Share progress (`ecc1bf33`):** added `ValentSession` suspend
+    inhibition (`logind` and `libportal`) held across active file transfers,
+    surfaced `VALENT_PLUGIN_STATE_ERROR` via desktop notifications, window
+    toasts, and preferences rows, fixed `ValentShareDownload` `GListModel`
+    item reporting, and added byte-level transfer progress tracking.
+  * **#418 Accessibility (`21b91e14`):** added missing accessible labels and
+    relations on GNOME lists, dropdowns, mute toggles, sliders, and message
+    entry, added `<Control>w` close shortcuts to media/presenter remote windows,
+    and updated outbox message bubble styling to preserve text contrast.
+  * **#993 Digitizer plugin (optional):** assessed against `ValentInputAdapter`
+    (currently mouse/keyboard only) and left deferred post-1.0; audited all 17
+    plugins to confirm no unimplemented capabilities are advertised.
+
 ### 2026-12-18 (session 10)
 
 * Completed the remaining **Phase 2 (Security and protocol hardening)** items:
@@ -262,13 +291,13 @@ the CI retried it once and reported it (fixed and removed in session 2).
 ### Next session, in order
 
 Phase 0, Phase 1 code items (`#624`/`#1087`, wlroots remote input, `#431`,
-`#983`, `#652`, non-GNOME autostart), and Phase 2 (Security and protocol
-hardening) code items are implemented and tested. Next up:
+`#983`, `#652`, non-GNOME autostart), Phase 2 (Security and protocol hardening),
+and Phase 3 (Feature completeness and UX, except optional `#993`) are implemented
+and tested. Next up:
 
-1. **Start Phase 3 (Feature completeness and UX):** handle incoming
-   `kdeconnect.notification.action` / `.reply` / `.request`, `#576`
-   (remove/forget unpaired devices), `#463` / `#1014` / `#892` (telephony/SMS),
-   `#917` / `#856` / byte-level share progress, and `#418` accessibility.
+1. **Start Phase 4 (Release engineering):** version scheme (`1.0.0.beta.1`),
+   `libvalent-1` API/ABI policy, string freeze, Flathub submission, distro
+   packaging, and user docs.
 2. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
    Flatpak MPRIS album art, and autostart across target DEs).
@@ -472,19 +501,17 @@ self-review of the LAN handshake and pairing path, written down (`[Claude review
 
 ## Phase 3: Feature completeness and UX
 
-- [ ] Handle incoming `kdeconnect.notification.action`, `.reply` and
-      `.request` (`notification-plugin.c:541-561`, `:872`). They are currently
-      no-ops, so the phone can't act on or reply to desktop notifications.
-      `[Claude review]`
-- [ ] **#576** Remove/forget unpaired devices.
-- [ ] **#463** Telephony values. **#1014** group SMS shows as "unknown".
+- [x] Handle incoming `kdeconnect.notification.action`, `.reply` and
+      `.request` (`notification-plugin.c:541-561`, `:872`).
+- [x] **#576** Remove/forget unpaired devices.
+- [x] **#463** Telephony values. **#1014** group SMS shows as "unknown".
       **#892** messages not sending. Make the SMS `FIXME: async` paths async.
-- [ ] **#917** Inhibit suspend during transfers. **#856** Surface fatal plugin
-      errors to the user. Share progress counts files, not bytes
-      (`share-download.c:196,350`).
-- [ ] **#418** Accessibility checklist (keyboard navigation, screen reader
+- [x] **#917** Inhibit suspend during transfers. **#856** Surface fatal plugin
+      errors to the user. Share progress counts bytes rather than files and
+      reports only available `GListModel` items (`valent-share-download.c`).
+- [x] **#418** Accessibility checklist (keyboard navigation, screen reader
       labels, contrast).
-- [ ] **#993** Digitizer plugin (optional for 1.0).
+- [ ] **#993** Digitizer plugin (optional for 1.0; deferred post-1.0).
 
 Exit criteria: the `1.0.0.beta` milestone is empty, and no plugin advertises a
 capability it doesn't implement.
