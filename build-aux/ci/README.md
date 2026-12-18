@@ -32,6 +32,7 @@ build-aux/ci/install-hook.sh        # run before every `git push`
 | `test` | debug build, all tests under `dbus-run-session` + `xwfb-run` | Tests (test) |
 | `asan` | AddressSanitizer + UBSan build and tests | Tests (asan) |
 | `tsan` | ThreadSanitizer build and tests | Flatpak (tsan) |
+| `fuzz` | AddressSanitizer + UBSan build with `-Dfuzz_tests=true` | Scheduled Fuzzing |
 | `analyzer` | build with `gcc -fanalyzer` | Tests (analyzer) |
 | `cppcheck` | cppcheck over `src/` | Static Analysis (cppcheck) |
 

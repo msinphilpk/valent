@@ -72,7 +72,7 @@ libvalent_test = static_library('valent-test-@0@'.format(libvalent_api_version),
                                 libvalent_test_public_sources,
                                 libvalent_test_generated_sources,
                                 libvalent_test_generated_headers,
-        c_args: libvalent_c_args + release_args + ['-DVALENT_TEST_COMPILATION'],
+        c_args: libvalent_c_args + release_args + tests_c_args + ['-DVALENT_TEST_COMPILATION'],
   dependencies: libvalent_test_deps,
 )
 

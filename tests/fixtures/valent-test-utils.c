@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com>
 
+#include "config.h"
+
 #include <locale.h>
 #include <stdio.h>
 #include <sys/socket.h>
 
 #include <json-glib/json-glib.h>
 #include <valent.h>
+
+#if defined(HAVE_WALBOTTLE) && defined(VALENT_TEST_FUZZ)
+# include <libwalbottle/wbl-schema.h>
+#endif /* HAVE_WALBOTTLE && VALENT_TEST_FUZZ */
 
 #include "valent-mock-channel.h"
 #include "valent-mock-network-monitor.h"
@@ -148,6 +154,83 @@ valent_test_mute_fuzzing (const char     *log_domain,
     return FALSE;
 
   return TRUE;
+}
+
+/**
+ * valent_test_fuzz_begin:
+ *
+ * Mute non-critical warnings during fuzzing so GLib TAP output does not treat
+ * expected validation warnings on malformed inputs as test failures.
+ *
+ * Returns: the previous always-fatal log mask to pass to valent_test_fuzz_end()
+ */
+GLogLevelFlags
+valent_test_fuzz_begin (void)
+{
+  g_test_log_set_fatal_handler (valent_test_mute_fuzzing, NULL);
+  return g_log_set_always_fatal (G_LOG_LEVEL_CRITICAL);
+}
+
+/**
+ * valent_test_fuzz_end:
+ * @old_fatal: the previous always-fatal log mask from valent_test_fuzz_begin()
+ *
+ * Restore the always-fatal log mask after fuzzing.
+ */
+void
+valent_test_fuzz_end (GLogLevelFlags old_fatal)
+{
+  g_log_set_always_fatal (old_fatal);
+}
+
+/**
+ * valent_test_schema_generate:
+ * @path: (type filename): resource path to a JSON Schema
+ *
+ * Generate JSON test vectors for the schema at @path when fuzzing is enabled
+ * and `libwalbottle` is available.
+ *
+ * Returns: (transfer full) (nullable): a %NULL-terminated list of JSON strings
+ */
+GStrv
+valent_test_schema_generate (const char *path)
+{
+  g_return_val_if_fail (path != NULL, NULL);
+
+#if defined(HAVE_WALBOTTLE) && defined(VALENT_TEST_FUZZ)
+  g_autoptr (GStrvBuilder) builder = NULL;
+  g_autoptr (GBytes) data = NULL;
+  WblSchema *schema;
+  GPtrArray *instances;
+
+  data = g_resources_lookup_data (path, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+  g_return_val_if_fail (data != NULL, NULL);
+
+  schema = wbl_schema_new ();
+  wbl_schema_load_from_data (schema,
+                             g_bytes_get_data (data, NULL),
+                             g_bytes_get_size (data),
+                             NULL);
+  instances = wbl_schema_generate_instances (schema,
+                                             WBL_GENERATE_INSTANCE_NONE);
+
+  builder = g_strv_builder_new ();
+  for (unsigned int i = 0; i < instances->len; i++)
+    {
+      WblGeneratedInstance *instance = g_ptr_array_index (instances, i);
+      const char *json = wbl_generated_instance_get_json (instance);
+
+      if (json != NULL)
+        g_strv_builder_add (builder, json);
+    }
+
+  g_ptr_array_unref (instances);
+  g_object_unref (schema);
+
+  return g_strv_builder_end (builder);
+#else
+  return NULL;
+#endif /* HAVE_WALBOTTLE && VALENT_TEST_FUZZ */
 }
 
 /**

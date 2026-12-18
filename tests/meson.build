@@ -47,6 +47,10 @@ tests_env = [
 tests_c_args = [
 ]
 
+if get_option('fuzz_tests')
+  tests_c_args += ['-DVALENT_TEST_FUZZ=1']
+endif
+
 tests_link_args = [
 ]
 

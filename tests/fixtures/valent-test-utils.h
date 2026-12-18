@@ -21,6 +21,9 @@ gboolean         valent_test_mute_fuzzing    (const char            *log_domain,
                                               GLogLevelFlags         log_level,
                                               const char            *message,
                                               gpointer               user_data);
+GLogLevelFlags   valent_test_fuzz_begin      (void);
+void             valent_test_fuzz_end        (GLogLevelFlags         old_fatal);
+GStrv            valent_test_schema_generate (const char            *path);
 
 gpointer         valent_test_await_adapter   (gpointer               component);
 void             valent_test_await_boolean   (gboolean              *done);

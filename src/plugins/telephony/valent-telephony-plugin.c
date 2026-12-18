@@ -141,9 +141,12 @@ media_state_free (gpointer data)
   MediaState *state = data;
 
   g_signal_handlers_disconnect_by_data (valent_mixer_get_default (), state);
+  for (unsigned int i = 0; i < state->players->len; i++)
+    g_signal_handlers_disconnect_by_data (g_ptr_array_index (state->players, i),
+                                          state->players);
   g_clear_pointer (&state->players, g_ptr_array_unref);
-  g_clear_pointer (&state->microphone, g_free);
-  g_clear_pointer (&state->speakers, g_free);
+  g_clear_pointer (&state->microphone, stream_state_free);
+  g_clear_pointer (&state->speakers, stream_state_free);
   g_free (state);
 }
 
@@ -152,7 +155,11 @@ media_state_restore (gpointer data)
 {
   MediaState *state = data;
 
+  g_signal_handlers_disconnect_by_data (valent_mixer_get_default (), state);
   g_ptr_array_foreach (state->players, (void *)valent_media_player_play, NULL);
+  for (unsigned int i = 0; i < state->players->len; i++)
+    g_signal_handlers_disconnect_by_data (g_ptr_array_index (state->players, i),
+                                          state->players);
   g_clear_pointer (&state->players, g_ptr_array_unref);
   g_clear_pointer (&state->speakers, stream_state_restore);
   g_clear_pointer (&state->microphone, stream_state_restore);

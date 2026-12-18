@@ -118,11 +118,26 @@ stage_asan() {
                 -Db_lundef=false \
                 -Dintrospection=false \
                 -Dtests=true \
+                -Dfuzz_tests=true \
                 /build/_build && \
     meson compile -C /build/_build || return 1
 
     step "Tests under sanitizers"
     run_tests /build/_build
+}
+
+stage_fuzz() {
+    step "Fuzzing build under AddressSanitizer + UBSan (${COMPILER})"
+    meson setup -Db_sanitize=address,undefined \
+                -Db_lundef=false \
+                -Dintrospection=false \
+                -Dtests=true \
+                -Dfuzz_tests=true \
+                /build/_build && \
+    meson compile -C /build/_build || return 1
+
+    step "Fuzz tests (repeat ${REPEAT})"
+    run_tests /build/_build --repeat "${REPEAT}"
 }
 
 stage_tsan() {
@@ -183,7 +198,7 @@ stage_cppcheck() {
 }
 
 case "${STAGE}" in
-    lint|build|test|asan|tsan|analyzer|cppcheck)
+    lint|build|test|asan|tsan|fuzz|analyzer|cppcheck)
         "stage_${STAGE}"
         ;;
     *)

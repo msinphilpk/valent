@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: Andy Holmes <andrew.g.r.holmes@gmail.com>
 
-#include <valent.h>
+#include "config.h"
 
-#ifdef HAVE_WALBOTTLE
-# include <libwalbottle/wbl-schema.h>
-#endif /* HAVE_WALBOTTLE */
+#include <valent.h>
 
 #include "valent-device-private.h"
 #include "valent-test-fixture.h"
@@ -451,30 +449,24 @@ void
 valent_test_fixture_schema_fuzz (ValentTestFixture *fixture,
                                  const char        *path)
 {
-#ifdef HAVE_WALBOTTLE
+  g_auto (GStrv) instances = NULL;
   g_autoptr (JsonParser) parser = NULL;
-  g_autoptr (GBytes) data = NULL;
-  WblSchema *schema;
-  GPtrArray *instances;
+  GLogLevelFlags old_fatal;
 
-  data = g_resources_lookup_data (path, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
-  schema = wbl_schema_new ();
-  wbl_schema_load_from_data (schema,
-                             g_bytes_get_data (data, NULL),
-                             g_bytes_get_size (data),
-                             NULL);
-  instances = wbl_schema_generate_instances (schema,
-                                             WBL_GENERATE_INSTANCE_NONE);
+  instances = valent_test_schema_generate (path);
+  if (instances == NULL)
+    return;
 
+  old_fatal = valent_test_fuzz_begin ();
   parser = json_parser_new ();
 
-  for (unsigned int i = 0; i < instances->len; i++)
+  for (size_t i = 0; instances[i] != NULL; i++)
     {
-      WblGeneratedInstance *instance = g_ptr_array_index (instances, i);
-      const char *json = wbl_generated_instance_get_json (instance);
       JsonNode *packet;
 
-      json_parser_load_from_data (parser, json, -1, NULL);
+      if (!json_parser_load_from_data (parser, instances[i], -1, NULL))
+        continue;
+
       packet = json_parser_get_root (parser);
 
       // Only test valid KDE Connect packets
@@ -482,8 +474,6 @@ valent_test_fixture_schema_fuzz (ValentTestFixture *fixture,
         valent_test_fixture_handle_packet (fixture, packet);
     }
 
-  g_ptr_array_unref (instances);
-  g_object_unref (schema);
-#endif /* HAVE_WALBOTTLE */
+  valent_test_fuzz_end (old_fatal);
 }
 

@@ -293,8 +293,19 @@ vdp_mpris_adapter_handle_player_list (VdpMprisAdapter *self,
   n_remote = json_array_get_length (player_list);
   remote_names = g_new0 (const char *, n_remote + 1);
 
-  for (unsigned int i = 0; i < n_remote; i++)
-    remote_names[i] = json_array_get_string_element (player_list, i);
+  for (unsigned int i = 0, j = 0; i < n_remote; i++)
+    {
+      JsonNode *element = json_array_get_element (player_list, i);
+
+      if (JSON_NODE_HOLDS_VALUE (element) &&
+          json_node_get_value_type (element) == G_TYPE_STRING)
+        {
+          const char *str = json_node_get_string (element);
+
+          if (str != NULL && *str != '\0')
+            remote_names[j++] = str;
+        }
+    }
 
   /* Remove old players */
   g_hash_table_iter_init (&iter, self->players);
@@ -374,6 +385,8 @@ vdp_mpris_adapter_handle_packet (VdpMprisAdapter *self,
   else if (valent_packet_get_string (packet, "player", NULL))
     vdp_mpris_adapter_handle_player_update (self, packet);
   else
-    g_assert_not_reached ();
+    g_debug ("%s(): unsupported \"%s\" packet",
+             G_STRFUNC,
+             valent_packet_get_type (packet));
 }
 

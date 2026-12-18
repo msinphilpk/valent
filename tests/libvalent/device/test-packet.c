@@ -383,6 +383,114 @@ test_packet_streaming (PacketFixture *fixture,
   g_clear_error (&error);
 }
 
+static void
+fuzz_packet_from_stream_cb (GInputStream  *stream,
+                            GAsyncResult  *result,
+                            JsonNode     **packet)
+{
+  *packet = valent_packet_from_stream_finish (stream, result, NULL);
+  valent_test_quit_loop ();
+}
+
+static void
+fuzz_packet_bytes (const char *data,
+                   gssize      len)
+{
+  g_autoptr (JsonNode) packet = NULL;
+  g_autoptr (GInputStream) stream = NULL;
+  g_autoptr (GError) error = NULL;
+  g_autoptr (JsonNode) stream_packet = NULL;
+
+  packet = valent_packet_deserialize (data, &error);
+  if (packet != NULL)
+    {
+      g_autoptr (GError) payload_error = NULL;
+      g_autofree char *serialized = NULL;
+      goffset size = 0;
+
+      g_assert_true (VALENT_IS_PACKET (packet));
+      valent_packet_has_payload (packet);
+      valent_packet_get_payload_full (packet, &size, &payload_error);
+      serialized = valent_packet_serialize (packet, NULL);
+      g_assert_nonnull (serialized);
+    }
+
+  stream = g_memory_input_stream_new_from_data (data, len, NULL);
+  valent_packet_from_stream (stream,
+                             8192,
+                             NULL,
+                             (GAsyncReadyCallback)fuzz_packet_from_stream_cb,
+                             &stream_packet);
+  valent_test_run_loop ();
+  if (stream_packet != NULL)
+    g_assert_true (VALENT_IS_PACKET (stream_packet));
+}
+
+static void
+test_packet_fuzz (void)
+{
+  static const char * const malformed[] = {
+    "",
+    "\n",
+    "   \t\r\n",
+    "{",
+    "}",
+    "[]",
+    "null",
+    "true",
+    "123",
+    "\"kdeconnect.ping\"",
+    "{}",
+    "{\"id\":0}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\"}",
+    "{\"id\":\"0\",\"type\":\"kdeconnect.ping\",\"body\":{}}",
+    "{\"id\":0,\"type\":123,\"body\":{}}",
+    "{\"id\":0,\"type\":\"\",\"body\":{}}",
+    "{\"id\":0,\"type\":\"not.kdeconnect\",\"body\":{}}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\",\"body\":[]}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\",\"body\":null}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\",\"body\":{},\"payloadSize\":\"bad\"}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\",\"body\":{},\"payloadSize\":-99,\"payloadTransferInfo\":[]}",
+    "{\"id\":0,\"type\":\"kdeconnect.ping\",\"body\":{},\"payloadTransferInfo\":{\"port\":1739}}",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"../escape\",\"deviceName\":\"<>\",\"protocolVersion\":\"7\"}}",
+    "\xff\xfe\xfd\n",
+  };
+  static const char * const schemas[] = {
+    "/tests/kdeconnect.json",
+    "/tests/kdeconnect.identity.json",
+    "/tests/kdeconnect.pair.json",
+  };
+  GLogLevelFlags old_fatal;
+  g_autofree char *oversize = NULL;
+
+  old_fatal = valent_test_fuzz_begin ();
+
+  for (size_t i = 0; i < G_N_ELEMENTS (malformed); i++)
+    fuzz_packet_bytes (malformed[i], -1);
+
+  oversize = g_strnfill (8192 + 16, 'a');
+  fuzz_packet_bytes (oversize, 8192 + 16);
+
+  for (size_t s = 0; s < G_N_ELEMENTS (schemas); s++)
+    {
+      g_auto (GStrv) instances = NULL;
+
+      instances = valent_test_schema_generate (schemas[s]);
+      if (instances == NULL)
+        continue;
+
+      for (size_t i = 0; instances[i] != NULL; i++)
+        {
+          g_autofree char *line = g_strconcat (instances[i], "\n", NULL);
+
+          fuzz_packet_bytes (instances[i], -1);
+          fuzz_packet_bytes (line, -1);
+        }
+    }
+
+  valent_test_fuzz_end (old_fatal);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -415,6 +523,9 @@ main (int   argc,
               packet_fixture_set_up,
               test_packet_streaming,
               packet_fixture_tear_down);
+
+  g_test_add_func ("/libvalent/device/packet/fuzz",
+                   test_packet_fuzz);
 
   return g_test_run ();
 }

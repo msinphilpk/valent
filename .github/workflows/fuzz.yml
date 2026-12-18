@@ -1,0 +1,47 @@
+name: Fuzzing
+
+on:
+  schedule:
+    - cron: 0 3 * * 0
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/${{ github.repository }}:main
+
+    strategy:
+      matrix:
+        compiler: [gcc, llvm]
+      fail-fast: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - name: Fuzz
+        id: fuzz
+        uses: andyholmes/actuary@main
+        with:
+          suite: asan
+          compiler: ${{ matrix.compiler }}
+          setup-args: |
+            -Dintrospection=false
+            -Dtests=true
+            -Dfuzz_tests=true
+          test-args: |
+            --repeat=3
+
+      - name: Test Report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fuzz (${{ matrix.compiler }})
+          path: ${{ steps.fuzz.outputs.log }}

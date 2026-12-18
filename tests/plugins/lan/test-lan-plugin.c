@@ -995,6 +995,107 @@ test_lan_service_expired_certificate (LanTestFixture *fixture,
   g_clear_error (&err_data.error);
 }
 
+static void
+fuzz_lan_tcp_payload (const char *payload,
+                      gssize      len)
+{
+  g_autoptr (GSocketClient) client = NULL;
+  g_autoptr (GSocketConnection) connection = NULL;
+  g_autoptr (GError) error = NULL;
+
+  client = g_object_new (G_TYPE_SOCKET_CLIENT,
+                         "enable-proxy", FALSE,
+                         NULL);
+  connection = g_socket_client_connect_to_host (client,
+                                                SERVICE_ADDR,
+                                                SERVICE_PORT,
+                                                NULL,
+                                                &error);
+  if (connection == NULL)
+    return;
+
+  if (payload != NULL)
+    {
+      GOutputStream *out = g_io_stream_get_output_stream (G_IO_STREAM (connection));
+      size_t size = len < 0 ? strlen (payload) : (size_t)len;
+
+      g_output_stream_write_all (out, payload, size, NULL, NULL, NULL);
+      g_output_stream_close (out, NULL, NULL);
+    }
+
+  g_io_stream_close (G_IO_STREAM (connection), NULL, NULL);
+}
+
+static void
+test_lan_service_fuzz (LanTestFixture *fixture,
+                       gconstpointer   user_data)
+{
+  static const char * const malformed_identities[] = {
+    "",
+    "\n",
+    "not json\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{}}\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"../bad\",\"tcpPort\":1717}}\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"27456e3cfe5c420896a7c0caeec5e5a0\",\"tcpPort\":80}}\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"27456e3cfe5c420896a7c0caeec5e5a0\",\"tcpPort\":70000}}\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"27456e3cfe5c420896a7c0caeec5e5a0\",\"tcpPort\":\"1717\"}}\n",
+    "{\"id\":0,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"27456e3cfe5c420896a7c0caeec5e5a0\",\"targetDeviceId\":\"wrong\",\"targetProtocolVersion\":99}}\n",
+  };
+  g_autoptr (GSocketAddress) address = NULL;
+  g_auto (GStrv) instances = NULL;
+  g_autofree char *oversize = NULL;
+  GLogLevelFlags old_fatal;
+  GError *error = NULL;
+
+  g_initable_init (G_INITABLE (fixture->service), NULL, &error);
+  g_assert_no_error (error);
+
+  old_fatal = valent_test_fuzz_begin ();
+  address = g_inet_socket_address_new_from_string (SERVICE_HOST, SERVICE_PORT);
+
+  /* Fuzz UDP broadcast and TCP handshake parsing with malformed packets */
+  for (size_t i = 0; i < G_N_ELEMENTS (malformed_identities); i++)
+    {
+      g_socket_send_to (fixture->socket,
+                        address,
+                        malformed_identities[i],
+                        strlen (malformed_identities[i]),
+                        NULL,
+                        NULL);
+      fuzz_lan_tcp_payload (malformed_identities[i], -1);
+      valent_test_await_pending ();
+    }
+
+  oversize = g_strnfill (IDENTITY_BUFFER_MAX + 64, 'x');
+  g_socket_send_to (fixture->socket, address, oversize, IDENTITY_BUFFER_MAX, NULL, NULL);
+  fuzz_lan_tcp_payload (oversize, IDENTITY_BUFFER_MAX + 64);
+  valent_test_await_pending ();
+
+  /* Fuzz UDP and TCP identity handling with Walbottle-generated schemas */
+  instances = valent_test_schema_generate ("/tests/kdeconnect.identity.json");
+  if (instances != NULL)
+    {
+      for (size_t i = 0; instances[i] != NULL; i++)
+        {
+          g_autofree char *line = g_strconcat (instances[i], "\n", NULL);
+
+          /* Avoid opening outbound TCP connections to random valid ports from
+           * UDP during fuzzing; test UDP rejection and TCP handshake parsing. */
+          fuzz_lan_tcp_payload (line, -1);
+          g_socket_send_to (fixture->socket,
+                            address,
+                            instances[i],
+                            strlen (instances[i]),
+                            NULL,
+                            NULL);
+          valent_test_await_pending ();
+        }
+    }
+
+  valent_test_await_timeout (50);
+  valent_test_fuzz_end (old_fatal);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1026,6 +1127,12 @@ main (int   argc,
               LanTestFixture, NULL,
               lan_service_fixture_set_up,
               test_lan_service_expired_certificate,
+              lan_service_fixture_tear_down);
+
+  g_test_add ("/plugins/lan/fuzz",
+              LanTestFixture, NULL,
+              lan_service_fixture_set_up,
+              test_lan_service_fuzz,
               lan_service_fixture_tear_down);
 
   for (size_t i = 0; i < G_N_ELEMENTS (compliance_tests); i++)

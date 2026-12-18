@@ -21,6 +21,7 @@ Stages:
   test       debug build and full test suite under a headless display
   asan       AddressSanitizer + UBSan build and test suite
   tsan       ThreadSanitizer build and test suite
+  fuzz       AddressSanitizer + UBSan build with -Dfuzz_tests=true
   analyzer   build with the GCC static analyzer (-fanalyzer)
   cppcheck   cppcheck over src/
 
@@ -50,7 +51,7 @@ FAIL_FAST=0
 KEEP=0
 REBUILD_IMAGE=0
 STAGES=()
-ALL_STAGES=(lint build test asan tsan analyzer cppcheck)
+ALL_STAGES=(lint build test asan tsan fuzz analyzer cppcheck)
 DEFAULT_STAGES=(lint build test)
 
 while [ $# -gt 0 ]; do
