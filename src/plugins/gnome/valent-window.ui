@@ -38,7 +38,9 @@
       </object>
     </child>
     <child>
-      <object class="AdwNavigationView" id="view">
+      <object class="AdwToastOverlay" id="toast_overlay">
+        <child>
+          <object class="AdwNavigationView" id="view">
         <child>
           <object class="AdwNavigationPage">
             <property name="tag">main</property>
@@ -113,6 +115,8 @@
               </object>
             </property>
           </object>
+        </child>
+      </object>
         </child>
       </object>
     </child>

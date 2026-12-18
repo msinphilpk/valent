@@ -7,8 +7,10 @@
 
 #include <math.h>
 
+#include <glib/gi18n-lib.h>
 #include <libvalent-core.h>
 
+#include "../session/valent-session.h"
 #include "valent-channel.h"
 #include "valent-device.h"
 #include "valent-device-transfer.h"
@@ -100,58 +102,78 @@ valent_device_transfer_update_packet (JsonNode  *packet,
 /*
  * ValentDeviceTransfer
  */
+#define VALENT_DEVICE_TRANSFER_BUFFER_SIZE (65536)
+
 typedef struct
 {
+  ValentSession *session;
   GIOStream     *connection;
   GInputStream  *source;
   GOutputStream *target;
+  uint8_t       *buffer;
+  goffset        payload_size;
+  goffset        transferred;
   gboolean       is_download;
+  gboolean       inhibited;
 } TransferOperation;
+
+static void
+transfer_operation_uninhibit (TransferOperation *op)
+{
+  if (op->inhibited && op->session != NULL)
+    {
+      valent_session_uninhibit (op->session);
+      op->inhibited = FALSE;
+    }
+}
 
 static void
 transfer_operation_free (gpointer user_data)
 {
   TransferOperation *op = (TransferOperation *)user_data;
 
+  transfer_operation_uninhibit (op);
   g_clear_object (&op->connection);
   g_clear_object (&op->source);
   g_clear_object (&op->target);
+  g_clear_pointer (&op->buffer, g_free);
   g_free (op);
 }
 
+static void valent_device_transfer_read_chunk (GTask *task);
+
 static void
-g_output_stream_splice_cb (GOutputStream *target,
-                           GAsyncResult  *result,
-                           gpointer       user_data)
+valent_device_transfer_finish (GTask *task)
 {
-  g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
   ValentDeviceTransfer *self = g_task_get_source_object (task);
   TransferOperation *op = g_task_get_task_data (task);
-  gssize transferred;
+  GCancellable *cancellable = g_task_get_cancellable (task);
   int64_t last_modified = 0;
   int64_t creation_time = 0;
-  goffset payload_size;
   GError *error = NULL;
 
-  transferred = g_output_stream_splice_finish (target, result, &error);
-  if (error != NULL)
+  if (!g_output_stream_close (op->target, cancellable, &error))
     {
+      g_input_stream_close (op->source, NULL, NULL);
+      transfer_operation_uninhibit (op);
       g_task_return_error (task, g_steal_pointer (&error));
       return;
     }
 
-  payload_size = valent_packet_get_payload_size (self->packet);
-  if G_UNLIKELY (payload_size > G_MAXSSIZE)
+  g_input_stream_close (op->source, NULL, NULL);
+
+  if G_UNLIKELY (op->payload_size > G_MAXSSIZE)
     {
       g_debug ("%s(): Payload size greater than %"G_GSSIZE_FORMAT";"
                "unable to confirm transfer completion",
                G_STRFUNC, G_MAXSSIZE);
     }
-  else if (transferred < payload_size)
+  else if (op->transferred < op->payload_size)
     {
-      g_debug ("%s(): Transfer incomplete (%"G_GSSIZE_FORMAT"/%"G_GOFFSET_FORMAT" bytes)",
-               G_STRFUNC, transferred, payload_size);
+      g_debug ("%s(): Transfer incomplete (%"G_GOFFSET_FORMAT"/%"G_GOFFSET_FORMAT" bytes)",
+               G_STRFUNC, op->transferred, op->payload_size);
 
+      transfer_operation_uninhibit (op);
       g_task_return_new_error (task,
                                G_IO_ERROR,
                                G_IO_ERROR_PARTIAL_INPUT,
@@ -218,24 +240,102 @@ g_output_stream_splice_cb (GOutputStream *target,
         }
     }
 
+  transfer_operation_uninhibit (op);
   g_task_return_boolean (task, TRUE);
+}
+
+static void
+g_output_stream_write_all_cb (GOutputStream *target,
+                              GAsyncResult  *result,
+                              gpointer       user_data)
+{
+  g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
+  ValentDeviceTransfer *self = g_task_get_source_object (task);
+  TransferOperation *op = g_task_get_task_data (task);
+  size_t bytes_written = 0;
+  GError *error = NULL;
+
+  if (!g_output_stream_write_all_finish (target, result, &bytes_written, &error))
+    {
+      g_input_stream_close (op->source, NULL, NULL);
+      g_output_stream_close (op->target, NULL, NULL);
+      transfer_operation_uninhibit (op);
+      g_task_return_error (task, g_steal_pointer (&error));
+      return;
+    }
+
+  op->transferred += (goffset)bytes_written;
+  if (op->payload_size > 0)
+    {
+      double progress = (double)op->transferred / (double)op->payload_size;
+
+      valent_transfer_set_progress (VALENT_TRANSFER (self),
+                                    CLAMP (progress, 0.0, 1.0));
+    }
+
+  valent_device_transfer_read_chunk (task);
+}
+
+static void
+g_input_stream_read_cb (GInputStream *source,
+                        GAsyncResult *result,
+                        gpointer      user_data)
+{
+  g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
+  TransferOperation *op = g_task_get_task_data (task);
+  gssize bytes_read;
+  GError *error = NULL;
+
+  bytes_read = g_input_stream_read_finish (source, result, &error);
+  if (bytes_read < 0)
+    {
+      g_input_stream_close (op->source, NULL, NULL);
+      g_output_stream_close (op->target, NULL, NULL);
+      transfer_operation_uninhibit (op);
+      g_task_return_error (task, g_steal_pointer (&error));
+      return;
+    }
+
+  if (bytes_read == 0)
+    {
+      valent_device_transfer_finish (task);
+      return;
+    }
+
+  g_output_stream_write_all_async (op->target,
+                                   op->buffer,
+                                   (size_t)bytes_read,
+                                   g_task_get_priority (task),
+                                   g_task_get_cancellable (task),
+                                   (GAsyncReadyCallback)g_output_stream_write_all_cb,
+                                   g_object_ref (task));
+}
+
+static void
+valent_device_transfer_read_chunk (GTask *task)
+{
+  TransferOperation *op = g_task_get_task_data (task);
+
+  g_input_stream_read_async (op->source,
+                             op->buffer,
+                             VALENT_DEVICE_TRANSFER_BUFFER_SIZE,
+                             g_task_get_priority (task),
+                             g_task_get_cancellable (task),
+                             (GAsyncReadyCallback)g_input_stream_read_cb,
+                             g_object_ref (task));
 }
 
 static void
 valent_device_transfer_execute_splice (GTask *task)
 {
+  ValentDeviceTransfer *self = g_task_get_source_object (task);
   TransferOperation *op = g_task_get_task_data (task);
 
   if (op->source != NULL && op->target != NULL)
     {
-      g_output_stream_splice_async (op->target,
-                                    op->source,
-                                    (G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE |
-                                     G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET),
-                                    g_task_get_priority (task),
-                                    g_task_get_cancellable (task),
-                                    (GAsyncReadyCallback)g_output_stream_splice_cb,
-                                    g_object_ref (task));
+      op->payload_size = valent_packet_get_payload_size (self->packet);
+      op->buffer = g_malloc (VALENT_DEVICE_TRANSFER_BUFFER_SIZE);
+      valent_device_transfer_read_chunk (task);
     }
 }
 
@@ -417,6 +517,12 @@ valent_device_transfer_execute (ValentTransfer      *transfer,
    */
   op = g_new0 (TransferOperation, 1);
   op->is_download = valent_packet_has_payload (self->packet);
+  op->session = valent_session_get_default ();
+  if (op->session != NULL)
+    {
+      valent_session_inhibit (op->session, _("File transfer in progress"));
+      op->inhibited = TRUE;
+    }
 
   task = g_task_new (transfer, cancellable, callback, user_data);
   g_task_set_source_tag (task, valent_device_transfer_execute);

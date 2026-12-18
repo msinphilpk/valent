@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+#include <glib/gi18n.h>
 #include <gio/gio.h>
 #include <valent.h>
 
@@ -25,11 +26,14 @@ struct _ValentShareUpload
   ValentTransfer  parent_instance;
 
   ValentDevice   *device;
+  ValentSession  *session;
   GPtrArray      *items;
 
   unsigned int    position;
   unsigned int    processing_files;
   goffset         payload_size;
+  goffset         completed_bytes;
+  unsigned int    inhibited : 1;
 };
 
 static void       g_list_model_iface_init  (GListModelInterface *iface);
@@ -80,6 +84,63 @@ valent_share_upload_update_transfer (ValentShareUpload *self,
 }
 
 static void
+valent_share_upload_uninhibit (ValentShareUpload *self)
+{
+  if (self->inhibited && self->session != NULL)
+    {
+      valent_session_uninhibit (self->session);
+      self->inhibited = FALSE;
+    }
+}
+
+static goffset
+valent_share_upload_get_item_size (ValentTransfer *transfer)
+{
+  g_autoptr (JsonNode) packet = NULL;
+
+  packet = valent_device_transfer_ref_packet (VALENT_DEVICE_TRANSFER (transfer));
+  return packet != NULL ? MAX (0, valent_packet_get_payload_size (packet)) : 0;
+}
+
+static void
+on_item_progress_changed (ValentTransfer    *item,
+                          GParamSpec        *pspec,
+                          ValentShareUpload *self)
+{
+  if (self->payload_size > 0)
+    {
+      goffset item_size = valent_share_upload_get_item_size (item);
+      goffset transferred = self->completed_bytes +
+                            (goffset)(valent_transfer_get_progress (item) * item_size);
+      double progress = (double)transferred / (double)self->payload_size;
+
+      valent_transfer_set_progress (VALENT_TRANSFER (self),
+                                    CLAMP (progress, 0.0, 1.0));
+    }
+}
+
+static void   valent_transfer_execute_cb     (GObject      *object,
+                                          GAsyncResult *result,
+                                          gpointer      user_data);
+
+static void
+valent_share_upload_start_item (ValentShareUpload *self,
+                                ValentTransfer    *item,
+                                GTask             *task)
+{
+  valent_share_upload_update_transfer (self, item);
+  g_signal_connect_object (item,
+                           "notify::progress",
+                           G_CALLBACK (on_item_progress_changed),
+                           self,
+                           G_CONNECT_DEFAULT);
+  valent_transfer_execute (item,
+                           g_task_get_cancellable (task),
+                           valent_transfer_execute_cb,
+                           g_object_ref (task));
+}
+
+static void
 valent_transfer_execute_cb (GObject      *object,
                             GAsyncResult *result,
                             gpointer      user_data)
@@ -89,21 +150,31 @@ valent_transfer_execute_cb (GObject      *object,
   g_autoptr (GTask) task = G_TASK (user_data);
   g_autoptr (GError) error = NULL;
 
+  g_signal_handlers_disconnect_by_func (transfer,
+                                        on_item_progress_changed,
+                                        self);
+
   if (!valent_transfer_execute_finish (transfer, result, &error))
     {
+      valent_share_upload_uninhibit (self);
       g_task_return_error (task, g_steal_pointer (&error));
       return;
+    }
+
+  self->completed_bytes += valent_share_upload_get_item_size (transfer);
+  if (self->payload_size > 0)
+    {
+      double progress = (double)self->completed_bytes / (double)self->payload_size;
+
+      valent_transfer_set_progress (VALENT_TRANSFER (self),
+                                    CLAMP (progress, 0.0, 1.0));
     }
 
   if (self->position < self->items->len)
     {
       ValentTransfer *item = g_ptr_array_index (self->items, self->position++);
 
-      valent_share_upload_update_transfer (self, item);
-      valent_transfer_execute (item,
-                               g_task_get_cancellable (task),
-                               valent_transfer_execute_cb,
-                               g_object_ref (task));
+      valent_share_upload_start_item (self, item, task);
     }
   else if (self->processing_files)
     {
@@ -114,6 +185,7 @@ valent_transfer_execute_cb (GObject      *object,
     }
   else
     {
+      valent_share_upload_uninhibit (self);
       g_task_return_boolean (task, TRUE);
     }
 }
@@ -125,17 +197,16 @@ valent_share_upload_idle (gpointer data)
   GTask *task = G_TASK (data);
 
   if (g_task_return_error_if_cancelled (task))
-    return G_SOURCE_REMOVE;
+    {
+      valent_share_upload_uninhibit (self);
+      return G_SOURCE_REMOVE;
+    }
 
   if (self->position < self->items->len)
     {
       ValentTransfer *item = g_ptr_array_index (self->items, self->position++);
 
-      valent_share_upload_update_transfer (self, item);
-      valent_transfer_execute (item,
-                               g_task_get_cancellable (task),
-                               valent_transfer_execute_cb,
-                               g_object_ref (task));
+      valent_share_upload_start_item (self, item, task);
 
       return G_SOURCE_REMOVE;
     }
@@ -144,6 +215,7 @@ valent_share_upload_idle (gpointer data)
       return G_SOURCE_CONTINUE;
     }
 
+  valent_share_upload_uninhibit (self);
   g_task_return_boolean (task, TRUE);
   return G_SOURCE_REMOVE;
 }
@@ -160,6 +232,13 @@ valent_share_upload_execute (ValentTransfer      *transfer,
 
   g_assert (VALENT_IS_SHARE_UPLOAD (self));
   g_assert (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
+
+  self->session = valent_session_get_default ();
+  if (self->session != NULL)
+    {
+      valent_session_inhibit (self->session, _("File transfer in progress"));
+      self->inhibited = TRUE;
+    }
 
   source = g_idle_source_new ();
 
@@ -218,6 +297,7 @@ valent_share_upload_finalize (GObject *object)
   ValentShareUpload *self = VALENT_SHARE_UPLOAD (object);
 
   valent_object_lock (VALENT_OBJECT (self));
+  valent_share_upload_uninhibit (self);
   g_clear_object (&self->device);
   g_clear_pointer (&self->items, g_ptr_array_unref);
   valent_object_unlock (VALENT_OBJECT (self));

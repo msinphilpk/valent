@@ -273,6 +273,19 @@ on_plugin_action_state_changed (GActionGroup *action_group,
 }
 
 static void
+on_plugin_state_changed (ValentExtension *extension,
+                         GParamSpec      *pspec,
+                         ValentPlugin    *plugin)
+{
+  ValentPluginState state;
+  g_autoptr (GError) error = NULL;
+
+  state = valent_extension_plugin_state_check (extension, &error);
+  if (state == VALENT_PLUGIN_STATE_ERROR && error != NULL)
+    g_warning ("%s(): %s", G_OBJECT_TYPE_NAME (extension), error->message);
+}
+
+static void
 valent_device_enable_plugin (ValentDevice *device,
                              ValentPlugin *plugin)
 {
@@ -341,6 +354,10 @@ valent_device_enable_plugin (ValentDevice *device,
   g_signal_connect (plugin->extension,
                     "action-state-changed",
                     G_CALLBACK (on_plugin_action_state_changed),
+                    plugin);
+  g_signal_connect (plugin->extension,
+                    "notify::plugin-state",
+                    G_CALLBACK (on_plugin_state_changed),
                     plugin);
 
   /* Bootstrap the newly instantiated plugin

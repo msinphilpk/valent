@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+#include <glib/gi18n-lib.h>
 #include <adwaita.h>
 #include <valent.h>
 
@@ -24,9 +25,12 @@ struct _ValentPluginRow
   ValentContext  *context;
   PeasPluginInfo *plugin_info;
   GSettings      *settings;
+  unsigned int    error_watch_id;
 
   /* template */
+  GtkImage       *plugin_error;
   GtkSwitch      *plugin_enabled;
+  AdwActionRow   *error_row;
 };
 
 G_DEFINE_FINAL_TYPE (ValentPluginRow, valent_plugin_row, ADW_TYPE_EXPANDER_ROW)
@@ -48,9 +52,48 @@ strv_to_str (GObject            *object,
 }
 
 static void
+valent_plugin_row_update_error (ValentPluginRow *self,
+                                const GError    *error)
+{
+  g_assert (VALENT_IS_PLUGIN_ROW (self));
+
+  if (error != NULL)
+    {
+      gtk_widget_set_tooltip_text (GTK_WIDGET (self->plugin_error), error->message);
+      gtk_widget_set_visible (GTK_WIDGET (self->plugin_error), TRUE);
+      adw_action_row_set_subtitle (self->error_row, error->message);
+      gtk_widget_set_visible (GTK_WIDGET (self->error_row), TRUE);
+    }
+  else
+    {
+      gtk_widget_set_tooltip_text (GTK_WIDGET (self->plugin_error), NULL);
+      gtk_widget_set_visible (GTK_WIDGET (self->plugin_error), FALSE);
+      adw_action_row_set_subtitle (self->error_row, "");
+      gtk_widget_set_visible (GTK_WIDGET (self->error_row), FALSE);
+    }
+}
+
+static void
+on_plugin_error_changed (const char   *path,
+                         const char   *plugin_name,
+                         const GError *error,
+                         gpointer      user_data)
+{
+  ValentPluginRow *self = VALENT_PLUGIN_ROW (user_data);
+
+  if (self->context == NULL)
+    return;
+
+  if (g_strcmp0 (path, valent_context_get_path (self->context)) == 0)
+    valent_plugin_row_update_error (self, error);
+}
+
+static void
 valent_plugin_row_set_context (ValentPluginRow *self,
                                ValentContext   *context)
 {
+  g_autoptr (GError) error = NULL;
+
   g_assert (VALENT_IS_PLUGIN_ROW (self));
   g_assert (context == NULL || VALENT_IS_CONTEXT (context));
 
@@ -64,6 +107,9 @@ valent_plugin_row_set_context (ValentPluginRow *self,
                    G_SETTINGS_BIND_DEFAULT);
   gtk_switch_set_active (self->plugin_enabled,
                          g_settings_get_boolean (self->settings, "enabled"));
+
+  if (valent_extension_lookup_error (self->context, &error))
+    valent_plugin_row_update_error (self, error);
 }
 
 /*
@@ -73,6 +119,12 @@ static void
 valent_plugin_row_dispose (GObject *object)
 {
   ValentPluginRow *self = VALENT_PLUGIN_ROW (object);
+
+  if (self->error_watch_id > 0)
+    {
+      valent_extension_unwatch_errors (self->error_watch_id);
+      self->error_watch_id = 0;
+    }
 
   gtk_widget_dispose_template (GTK_WIDGET (self), VALENT_TYPE_PLUGIN_ROW);
 
@@ -176,7 +228,9 @@ valent_plugin_row_class_init (ValentPluginRowClass *klass)
   g_object_class_install_properties (object_class, N_PROPERTIES, properties);
 
   gtk_widget_class_set_template_from_resource (widget_class, "/plugins/gnome/valent-plugin-row.ui");
+  gtk_widget_class_bind_template_child (widget_class, ValentPluginRow, plugin_error);
   gtk_widget_class_bind_template_child (widget_class, ValentPluginRow, plugin_enabled);
+  gtk_widget_class_bind_template_child (widget_class, ValentPluginRow, error_row);
   gtk_widget_class_bind_template_callback (widget_class, strv_to_str);
 }
 
@@ -184,4 +238,8 @@ static void
 valent_plugin_row_init (ValentPluginRow *self)
 {
   gtk_widget_init_template (GTK_WIDGET (self));
+
+  self->error_watch_id = valent_extension_watch_errors (on_plugin_error_changed,
+                                                        self,
+                                                        NULL);
 }

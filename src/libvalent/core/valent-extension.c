@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+#include <glib/gi18n-lib.h>
 #include <gio/gio.h>
 #include <libpeas.h>
 
@@ -91,6 +92,248 @@ typedef enum {
   PROP_PLUGIN_STATE,
   PROP_SETTINGS,
 } ValentExtensionProperty;
+
+typedef struct
+{
+  char            *path;
+  char            *plugin_name;
+  GError          *error;
+  ValentExtension *owner;
+} PluginErrorEntry;
+
+typedef struct
+{
+  unsigned int           id;
+  ValentPluginErrorFunc  func;
+  gpointer               user_data;
+  GDestroyNotify         destroy_notify;
+} PluginErrorWatcher;
+
+typedef struct
+{
+  char   *path;
+  char   *plugin_name;
+  GError *error;
+} PluginErrorDispatch;
+
+G_LOCK_DEFINE_STATIC (plugin_errors);
+static GHashTable *plugin_errors = NULL;
+static GPtrArray *error_watchers = NULL;
+static unsigned int next_watch_id = 1;
+
+static void
+plugin_error_entry_free (gpointer data)
+{
+  PluginErrorEntry *entry = data;
+
+  g_clear_pointer (&entry->path, g_free);
+  g_clear_pointer (&entry->plugin_name, g_free);
+  g_clear_error (&entry->error);
+  g_free (entry);
+}
+
+static void
+plugin_error_watcher_free (gpointer data)
+{
+  PluginErrorWatcher *watcher = data;
+
+  if (watcher->destroy_notify != NULL)
+    watcher->destroy_notify (watcher->user_data);
+
+  g_free (watcher);
+}
+
+static void
+plugin_error_dispatch_free (gpointer data)
+{
+  PluginErrorDispatch *dispatch = data;
+
+  g_clear_pointer (&dispatch->path, g_free);
+  g_clear_pointer (&dispatch->plugin_name, g_free);
+  g_clear_error (&dispatch->error);
+  g_free (dispatch);
+}
+
+static void
+valent_extension_notify_error_ui (const char   *path,
+                                  const char   *plugin_name,
+                                  const GError *error)
+{
+  GApplication *app = g_application_get_default ();
+  g_autofree char *notification_id = NULL;
+  g_autoptr (GPtrArray) snapshots = NULL;
+
+  if (app != NULL &&
+      g_application_get_is_registered (app) &&
+      !g_application_get_is_remote (app))
+    {
+      notification_id = g_strdup_printf ("plugin-error:%s", path);
+
+      if (error != NULL)
+        {
+          g_autoptr (GNotification) notification = NULL;
+          g_autoptr (GIcon) icon = NULL;
+          g_autofree char *title = NULL;
+
+          // TRANSLATORS: %s is the plugin display name (e.g. "Network")
+          title = g_strdup_printf (_("%s Plugin Error"), plugin_name);
+          icon = g_themed_icon_new ("dialog-error-symbolic");
+
+          notification = g_notification_new (title);
+          g_notification_set_body (notification, error->message);
+          g_notification_set_icon (notification, icon);
+          g_notification_set_priority (notification, G_NOTIFICATION_PRIORITY_HIGH);
+          g_application_send_notification (app, notification_id, notification);
+        }
+      else
+        {
+          g_application_withdraw_notification (app, notification_id);
+        }
+    }
+
+  G_LOCK (plugin_errors);
+  if (error_watchers != NULL && error_watchers->len > 0)
+    {
+      snapshots = g_ptr_array_new ();
+      for (unsigned int i = 0; i < error_watchers->len; i++)
+        {
+          PluginErrorWatcher *watcher = g_ptr_array_index (error_watchers, i);
+
+          g_ptr_array_add (snapshots, GUINT_TO_POINTER (watcher->id));
+        }
+    }
+  G_UNLOCK (plugin_errors);
+
+  if (snapshots == NULL)
+    return;
+
+  for (unsigned int i = 0; i < snapshots->len; i++)
+    {
+      unsigned int id = GPOINTER_TO_UINT (g_ptr_array_index (snapshots, i));
+      ValentPluginErrorFunc func = NULL;
+      gpointer user_data = NULL;
+
+      G_LOCK (plugin_errors);
+      if (error_watchers != NULL)
+        {
+          for (unsigned int j = 0; j < error_watchers->len; j++)
+            {
+              PluginErrorWatcher *watcher = g_ptr_array_index (error_watchers, j);
+
+              if (watcher->id == id)
+                {
+                  func = watcher->func;
+                  user_data = watcher->user_data;
+                  break;
+                }
+            }
+        }
+      G_UNLOCK (plugin_errors);
+
+      if (func != NULL)
+        func (path, plugin_name, error, user_data);
+    }
+}
+
+static gboolean
+valent_extension_dispatch_idle (gpointer data)
+{
+  PluginErrorDispatch *dispatch = data;
+
+  valent_extension_notify_error_ui (dispatch->path,
+                                    dispatch->plugin_name,
+                                    dispatch->error);
+
+  return G_SOURCE_REMOVE;
+}
+
+static void
+valent_extension_update_error_registry (ValentExtension   *extension,
+                                        ValentPluginState  state,
+                                        const GError      *error)
+{
+  ValentExtensionPrivate *priv = valent_extension_get_instance_private (extension);
+  const char *path = NULL;
+  const char *plugin_name = NULL;
+  gboolean changed = FALSE;
+
+  if (priv->context == NULL)
+    return;
+
+  path = valent_context_get_path (priv->context);
+  if (path == NULL)
+    return;
+
+  if (priv->plugin_info != NULL)
+    plugin_name = peas_plugin_info_get_name (priv->plugin_info);
+  if (plugin_name == NULL || *plugin_name == '\0')
+    plugin_name = G_OBJECT_TYPE_NAME (extension);
+
+  G_LOCK (plugin_errors);
+  if (state == VALENT_PLUGIN_STATE_ERROR && error != NULL)
+    {
+      PluginErrorEntry *entry;
+
+      if (plugin_errors == NULL)
+        {
+          plugin_errors = g_hash_table_new_full (g_str_hash,
+                                                 g_str_equal,
+                                                 NULL,
+                                                 plugin_error_entry_free);
+        }
+
+      entry = g_new0 (PluginErrorEntry, 1);
+      entry->path = g_strdup (path);
+      entry->plugin_name = g_strdup (plugin_name);
+      entry->error = g_error_copy (error);
+      entry->owner = extension;
+      g_hash_table_replace (plugin_errors, entry->path, entry);
+      changed = TRUE;
+    }
+  else if (plugin_errors != NULL)
+    {
+      PluginErrorEntry *entry = g_hash_table_lookup (plugin_errors, path);
+
+      if (entry != NULL && entry->owner == extension)
+        {
+          g_hash_table_remove (plugin_errors, path);
+          changed = TRUE;
+        }
+    }
+  G_UNLOCK (plugin_errors);
+
+  if (!changed)
+    return;
+
+  {
+    GMainContext *main_context = g_main_context_default ();
+    gboolean acquired = FALSE;
+
+    if (g_main_context_is_owner (main_context) ||
+        (acquired = g_main_context_acquire (main_context)))
+      {
+        valent_extension_notify_error_ui (path,
+                                          plugin_name,
+                                          state == VALENT_PLUGIN_STATE_ERROR ? error : NULL);
+        if (acquired)
+          g_main_context_release (main_context);
+      }
+    else
+      {
+        PluginErrorDispatch *dispatch = g_new0 (PluginErrorDispatch, 1);
+
+        dispatch->path = g_strdup (path);
+        dispatch->plugin_name = g_strdup (plugin_name);
+        dispatch->error = (state == VALENT_PLUGIN_STATE_ERROR && error != NULL)
+          ? g_error_copy (error)
+          : NULL;
+        g_idle_add_full (G_PRIORITY_DEFAULT,
+                         valent_extension_dispatch_idle,
+                         dispatch,
+                         plugin_error_dispatch_free);
+      }
+  }
+}
 
 static GParamSpec *properties[PROP_SETTINGS + 1] = { NULL, };
 
@@ -363,6 +606,8 @@ valent_extension_finalize (GObject *object)
   ValentExtension *self = VALENT_EXTENSION (object);
   ValentExtensionPrivate *priv = valent_extension_get_instance_private (self);
 
+  valent_extension_update_error_registry (self, VALENT_PLUGIN_STATE_INACTIVE, NULL);
+
   g_clear_error (&priv->plugin_error);
   g_clear_pointer (&priv->actions, g_hash_table_unref);
   g_clear_object (&priv->context);
@@ -613,9 +858,125 @@ valent_extension_plugin_state_changed (ValentExtension   *extension,
   if (priv->plugin_state != state || priv->plugin_error != NULL)
     {
       priv->plugin_state = state;
+      valent_extension_update_error_registry (extension, state, error);
       g_object_notify_by_pspec (G_OBJECT (extension),
                                 properties[PROP_PLUGIN_STATE]);
     }
+  else
+    {
+      valent_extension_update_error_registry (extension, state, error);
+    }
+}
+
+/**
+ * valent_extension_lookup_error:
+ * @context: a `ValentContext`
+ * @error: (out) (optional) (nullable): a location to return a `GError`
+ *
+ * Check whether an active [class@Valent.Extension] bound to @context is
+ * currently in `VALENT_PLUGIN_STATE_ERROR`.
+ *
+ * Returns: %TRUE if an active error was found, %FALSE otherwise
+ *
+ * Since: 1.0
+ */
+gboolean
+valent_extension_lookup_error (ValentContext  *context,
+                               GError        **error)
+{
+  const char *path = NULL;
+  PluginErrorEntry *entry = NULL;
+  gboolean ret = FALSE;
+
+  g_return_val_if_fail (VALENT_IS_CONTEXT (context), FALSE);
+  g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+  path = valent_context_get_path (context);
+  if (path == NULL)
+    return FALSE;
+
+  G_LOCK (plugin_errors);
+  if (plugin_errors != NULL)
+    entry = g_hash_table_lookup (plugin_errors, path);
+  if (entry != NULL && entry->error != NULL)
+    {
+      if (error != NULL)
+        *error = g_error_copy (entry->error);
+      ret = TRUE;
+    }
+  G_UNLOCK (plugin_errors);
+
+  return ret;
+}
+
+/**
+ * valent_extension_watch_errors: (skip)
+ * @func: callback invoked on plugin error state changes
+ * @user_data: user data passed to @func
+ * @destroy_notify: (nullable): destroy notify for @user_data
+ *
+ * Register a callback to be notified when any [class@Valent.Extension] enters
+ * or clears `VALENT_PLUGIN_STATE_ERROR`.
+ *
+ * Returns: a watch identifier to pass to [func@Valent.Extension.unwatch_errors]
+ *
+ * Since: 1.0
+ */
+unsigned int
+valent_extension_watch_errors (ValentPluginErrorFunc func,
+                               gpointer              user_data,
+                               GDestroyNotify        destroy_notify)
+{
+  PluginErrorWatcher *watcher;
+  unsigned int id;
+
+  g_return_val_if_fail (func != NULL, 0);
+
+  G_LOCK (plugin_errors);
+  if (error_watchers == NULL)
+    error_watchers = g_ptr_array_new_with_free_func (plugin_error_watcher_free);
+
+  id = next_watch_id++;
+  watcher = g_new0 (PluginErrorWatcher, 1);
+  watcher->id = id;
+  watcher->func = func;
+  watcher->user_data = user_data;
+  watcher->destroy_notify = destroy_notify;
+  g_ptr_array_add (error_watchers, watcher);
+  G_UNLOCK (plugin_errors);
+
+  return id;
+}
+
+/**
+ * valent_extension_unwatch_errors: (skip)
+ * @watch_id: an identifier returned by [func@Valent.Extension.watch_errors]
+ *
+ * Unregister a watch registered with [func@Valent.Extension.watch_errors].
+ *
+ * Since: 1.0
+ */
+void
+valent_extension_unwatch_errors (unsigned int watch_id)
+{
+  if (watch_id == 0)
+    return;
+
+  G_LOCK (plugin_errors);
+  if (error_watchers != NULL)
+    {
+      for (unsigned int i = 0; i < error_watchers->len; i++)
+        {
+          PluginErrorWatcher *watcher = g_ptr_array_index (error_watchers, i);
+
+          if (watcher->id == watch_id)
+            {
+              g_ptr_array_remove_index (error_watchers, i);
+              break;
+            }
+        }
+    }
+  G_UNLOCK (plugin_errors);
 }
 
 /**

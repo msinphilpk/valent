@@ -34,11 +34,41 @@
       </object>
     </child>
     <child type="suffix">
+      <object class="GtkImage" id="plugin_error">
+        <property name="accessible-role">presentation</property>
+        <property name="icon-name">dialog-error-symbolic</property>
+        <property name="valign">center</property>
+        <property name="visible">0</property>
+        <style>
+          <class name="error"/>
+        </style>
+      </object>
+    </child>
+    <child type="suffix">
       <object class="GtkSwitch" id="plugin_enabled">
         <property name="valign">center</property>
         <accessibility>
           <relation name="labelled-by">ValentPluginRow</relation>
         </accessibility>
+      </object>
+    </child>
+
+    <child>
+      <object class="AdwActionRow" id="error_row">
+        <property name="title" translatable="yes">Error</property>
+        <property name="subtitle-lines">0</property>
+        <property name="selectable">0</property>
+        <property name="visible">0</property>
+        <child type="prefix">
+          <object class="GtkImage">
+            <property name="accessible-role">presentation</property>
+            <property name="icon-name">dialog-error-symbolic</property>
+            <property name="valign">center</property>
+            <style>
+              <class name="error"/>
+            </style>
+          </object>
+        </child>
       </object>
     </child>
 

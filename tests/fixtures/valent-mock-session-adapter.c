@@ -15,6 +15,7 @@ struct _ValentMockSessionAdapter
   ValentSessionAdapter  parent_instance;
 
   unsigned int          active : 1;
+  unsigned int          inhibited : 1;
   unsigned int          locked : 1;
 };
 
@@ -53,6 +54,23 @@ valent_mock_session_adapter_set_locked (ValentSessionAdapter *adapter,
   g_object_notify (G_OBJECT (self), "locked");
 }
 
+static void
+valent_mock_session_adapter_inhibit (ValentSessionAdapter *adapter,
+                                     const char           *reason)
+{
+  ValentMockSessionAdapter *self = VALENT_MOCK_SESSION_ADAPTER (adapter);
+
+  self->inhibited = TRUE;
+}
+
+static void
+valent_mock_session_adapter_uninhibit (ValentSessionAdapter *adapter)
+{
+  ValentMockSessionAdapter *self = VALENT_MOCK_SESSION_ADAPTER (adapter);
+
+  self->inhibited = FALSE;
+}
+
 /*
  * GObject
  */
@@ -64,6 +82,8 @@ valent_mock_session_adapter_class_init (ValentMockSessionAdapterClass *klass)
   session_class->get_active = valent_mock_session_adapter_get_active;
   session_class->get_locked = valent_mock_session_adapter_get_locked;
   session_class->set_locked = valent_mock_session_adapter_set_locked;
+  session_class->inhibit = valent_mock_session_adapter_inhibit;
+  session_class->uninhibit = valent_mock_session_adapter_uninhibit;
 }
 
 static void

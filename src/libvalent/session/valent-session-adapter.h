@@ -25,9 +25,12 @@ struct _ValentSessionAdapterClass
   gboolean               (*get_locked) (ValentSessionAdapter *adapter);
   void                   (*set_locked) (ValentSessionAdapter *adapter,
                                         gboolean              state);
+  void                   (*inhibit)    (ValentSessionAdapter *adapter,
+                                        const char           *reason);
+  void                   (*uninhibit)  (ValentSessionAdapter *adapter);
 
   /*< private >*/
-  gpointer               padding[8];
+  gpointer               padding[6];
 };
 
 VALENT_AVAILABLE_IN_1_0
@@ -37,6 +40,11 @@ gboolean   valent_session_adapter_get_locked (ValentSessionAdapter *adapter);
 VALENT_AVAILABLE_IN_1_0
 void       valent_session_adapter_set_locked (ValentSessionAdapter *adapter,
                                               gboolean              state);
+VALENT_AVAILABLE_IN_1_0
+void       valent_session_adapter_inhibit    (ValentSessionAdapter *adapter,
+                                              const char           *reason);
+VALENT_AVAILABLE_IN_1_0
+void       valent_session_adapter_uninhibit  (ValentSessionAdapter *adapter);
 
 G_END_DECLS
 

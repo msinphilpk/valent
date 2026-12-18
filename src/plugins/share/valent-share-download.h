@@ -11,12 +11,13 @@ G_BEGIN_DECLS
 
 G_DECLARE_FINAL_TYPE (ValentShareDownload, valent_share_download, VALENT, SHARE_DOWNLOAD, ValentTransfer)
 
-ValentTransfer * valent_share_download_new      (ValentDevice         *device);
-void             valent_share_download_add_file (ValentShareDownload  *download,
-                                                 GFile                *file,
-                                                 JsonNode             *packet);
-void             valent_share_download_update   (ValentShareDownload  *download,
-                                                 JsonNode             *packet);
+ValentTransfer * valent_share_download_new                  (ValentDevice         *device);
+void             valent_share_download_add_file             (ValentShareDownload  *download,
+                                                             GFile                *file,
+                                                             JsonNode             *packet);
+void             valent_share_download_update               (ValentShareDownload  *download,
+                                                             JsonNode             *packet);
+unsigned int     valent_share_download_get_number_of_files  (ValentShareDownload  *download);
 
 G_END_DECLS
 

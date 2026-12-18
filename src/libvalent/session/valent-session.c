@@ -31,12 +31,15 @@ struct _ValentSession
   ValentComponent       parent_instance;
 
   ValentSessionAdapter *default_adapter;
+  unsigned int          inhibit_count;
+  char                 *inhibit_reason;
 };
 
 G_DEFINE_FINAL_TYPE (ValentSession, valent_session, VALENT_TYPE_COMPONENT)
 
 typedef enum {
   PROP_ACTIVE = 1,
+  PROP_INHIBITED,
   PROP_LOCKED,
 } ValentSessionProperty;
 
@@ -85,6 +88,9 @@ valent_session_bind_preferred (ValentComponent *component,
 
   if (self->default_adapter != NULL)
     {
+      if (self->inhibit_count > 0)
+        valent_session_adapter_uninhibit (self->default_adapter);
+
       g_signal_handlers_disconnect_by_func (self->default_adapter,
                                             self,
                                             on_active_changed);
@@ -109,6 +115,9 @@ valent_session_bind_preferred (ValentComponent *component,
                                self,
                                G_CONNECT_DEFAULT);
       on_locked_changed (self->default_adapter, NULL, self);
+
+      if (self->inhibit_count > 0)
+        valent_session_adapter_inhibit (self->default_adapter, self->inhibit_reason);
     }
 
   VALENT_EXIT;
@@ -129,6 +138,10 @@ valent_session_get_property (GObject    *object,
     {
     case PROP_ACTIVE:
       g_value_set_boolean (value, valent_session_get_active (self));
+      break;
+
+    case PROP_INHIBITED:
+      g_value_set_boolean (value, valent_session_get_inhibited (self));
       break;
 
     case PROP_LOCKED:
@@ -155,9 +168,20 @@ valent_session_set_property (GObject      *object,
       break;
 
     case PROP_ACTIVE:
+    case PROP_INHIBITED:
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
+}
+
+static void
+valent_session_finalize (GObject *object)
+{
+  ValentSession *self = VALENT_SESSION (object);
+
+  g_clear_pointer (&self->inhibit_reason, g_free);
+
+  G_OBJECT_CLASS (valent_session_parent_class)->finalize (object);
 }
 
 static void
@@ -166,6 +190,7 @@ valent_session_class_init (ValentSessionClass *klass)
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   ValentComponentClass *component_class = VALENT_COMPONENT_CLASS (klass);
 
+  object_class->finalize = valent_session_finalize;
   object_class->get_property = valent_session_get_property;
   object_class->set_property = valent_session_set_property;
 
@@ -180,6 +205,20 @@ valent_session_class_init (ValentSessionClass *klass)
    */
   properties [PROP_ACTIVE] =
     g_param_spec_boolean ("active", NULL, NULL,
+                          FALSE,
+                          (G_PARAM_READABLE |
+                           G_PARAM_EXPLICIT_NOTIFY |
+                           G_PARAM_STATIC_STRINGS));
+
+  /**
+   * ValentSession:inhibited: (getter get_inhibited)
+   *
+   * Whether suspend is currently inhibited.
+   *
+   * Since: 1.0
+   */
+  properties [PROP_INHIBITED] =
+    g_param_spec_boolean ("inhibited", NULL, NULL,
                           FALSE,
                           (G_PARAM_READABLE |
                            G_PARAM_EXPLICIT_NOTIFY |
@@ -303,6 +342,84 @@ valent_session_set_locked (ValentSession *session,
 
   if G_LIKELY (session->default_adapter != NULL)
     valent_session_adapter_set_locked (session->default_adapter, state);
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_session_get_inhibited: (get-property inhibited)
+ * @session: a `ValentSession`
+ *
+ * Get whether suspend is currently inhibited.
+ *
+ * Returns: %TRUE if inhibited, or %FALSE if not
+ *
+ * Since: 1.0
+ */
+gboolean
+valent_session_get_inhibited (ValentSession *session)
+{
+  g_return_val_if_fail (VALENT_IS_SESSION (session), FALSE);
+
+  return session->inhibit_count > 0;
+}
+
+/**
+ * valent_session_inhibit:
+ * @session: a `ValentSession`
+ * @reason: (nullable): a human-readable reason for inhibiting suspend
+ *
+ * Increment the suspend inhibitor reference count.
+ *
+ * When the count rises above zero, suspend is inhibited on the primary
+ * [class@Valent.SessionAdapter]. Call [method@Valent.Session.uninhibit] when
+ * the operation completes.
+ *
+ * Since: 1.0
+ */
+void
+valent_session_inhibit (ValentSession *session,
+                        const char    *reason)
+{
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_SESSION (session));
+
+  if (session->inhibit_count++ == 0)
+    {
+      g_set_str (&session->inhibit_reason, reason);
+      if G_LIKELY (session->default_adapter != NULL)
+        valent_session_adapter_inhibit (session->default_adapter, session->inhibit_reason);
+      g_object_notify_by_pspec (G_OBJECT (session), properties [PROP_INHIBITED]);
+    }
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_session_uninhibit:
+ * @session: a `ValentSession`
+ *
+ * Decrement the suspend inhibitor reference count, releasing the suspend
+ * inhibitor when the count reaches zero.
+ *
+ * Since: 1.0
+ */
+void
+valent_session_uninhibit (ValentSession *session)
+{
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_SESSION (session));
+  g_return_if_fail (session->inhibit_count > 0);
+
+  if (--session->inhibit_count == 0)
+    {
+      g_clear_pointer (&session->inhibit_reason, g_free);
+      if G_LIKELY (session->default_adapter != NULL)
+        valent_session_adapter_uninhibit (session->default_adapter);
+      g_object_notify_by_pspec (G_OBJECT (session), properties [PROP_INHIBITED]);
+    }
 
   VALENT_EXIT;
 }

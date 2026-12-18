@@ -44,6 +44,7 @@ class SessionTestFixture(dbusmock.DBusTestCase):
 
         mock.AddMethods('org.freedesktop.login1.Manager', [
             ('GetUser', 'u', 'o', 'ret = f"/org/freedesktop/login1/user/{args[0]}"'),
+            ('Inhibit', 'ssss', 'h', 'ret = dbus.types.UnixFd(os.dup(0))'),
         ])
 
         mock.AddObject(user_path,

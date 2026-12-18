@@ -83,6 +83,19 @@ valent_session_adapter_real_set_locked (ValentSessionAdapter *adapter,
   priv->locked = !!state;
   g_object_notify_by_pspec (G_OBJECT (adapter), properties [PROP_LOCKED]);
 }
+
+static void
+valent_session_adapter_real_inhibit (ValentSessionAdapter *adapter,
+                                     const char           *reason)
+{
+  g_assert (VALENT_IS_SESSION_ADAPTER (adapter));
+}
+
+static void
+valent_session_adapter_real_uninhibit (ValentSessionAdapter *adapter)
+{
+  g_assert (VALENT_IS_SESSION_ADAPTER (adapter));
+}
 /* LCOV_EXCL_STOP */
 
 /*
@@ -142,6 +155,8 @@ valent_session_adapter_class_init (ValentSessionAdapterClass *klass)
   klass->get_active = valent_session_adapter_real_get_active;
   klass->get_locked = valent_session_adapter_real_get_locked;
   klass->set_locked = valent_session_adapter_real_set_locked;
+  klass->inhibit = valent_session_adapter_real_inhibit;
+  klass->uninhibit = valent_session_adapter_real_uninhibit;
 
   /**
    * ValentSessionAdapter:active: (getter get_active)
@@ -245,6 +260,48 @@ valent_session_adapter_set_locked (ValentSessionAdapter *adapter,
   g_return_if_fail (VALENT_IS_SESSION_ADAPTER (adapter));
 
   VALENT_SESSION_ADAPTER_GET_CLASS (adapter)->set_locked (adapter, state);
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_session_adapter_inhibit: (virtual inhibit)
+ * @adapter: a `ValentSessionAdapter`
+ * @reason: (nullable): a human-readable reason for inhibiting suspend
+ *
+ * Inhibit session suspend.
+ *
+ * Since: 1.0
+ */
+void
+valent_session_adapter_inhibit (ValentSessionAdapter *adapter,
+                                const char           *reason)
+{
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_SESSION_ADAPTER (adapter));
+
+  VALENT_SESSION_ADAPTER_GET_CLASS (adapter)->inhibit (adapter, reason);
+
+  VALENT_EXIT;
+}
+
+/**
+ * valent_session_adapter_uninhibit: (virtual uninhibit)
+ * @adapter: a `ValentSessionAdapter`
+ *
+ * Release a suspend inhibit held by @adapter.
+ *
+ * Since: 1.0
+ */
+void
+valent_session_adapter_uninhibit (ValentSessionAdapter *adapter)
+{
+  VALENT_ENTRY;
+
+  g_return_if_fail (VALENT_IS_SESSION_ADAPTER (adapter));
+
+  VALENT_SESSION_ADAPTER_GET_CLASS (adapter)->uninhibit (adapter);
 
   VALENT_EXIT;
 }

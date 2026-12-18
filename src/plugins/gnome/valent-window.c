@@ -28,8 +28,10 @@ struct _ValentWindow
 
   AdwAnimation         *scan;
   AdwAnimation         *fade;
+  unsigned int          error_watch_id;
 
   /* template */
+  AdwToastOverlay      *toast_overlay;
   AdwNavigationView    *view;
   GtkProgressBar       *progress_bar;
   GtkListBox           *device_list;
@@ -376,6 +378,12 @@ valent_window_dispose (GObject *object)
     adw_animation_reset (self->fade);
   g_clear_object (&self->fade);
 
+  if (self->error_watch_id > 0)
+    {
+      valent_extension_unwatch_errors (self->error_watch_id);
+      self->error_watch_id = 0;
+    }
+
   g_clear_pointer (&self->preferences, adw_dialog_force_close);
   gtk_widget_dispose_template (GTK_WIDGET (object), VALENT_TYPE_WINDOW);
 
@@ -443,6 +451,7 @@ valent_window_class_init (ValentWindowClass *klass)
   object_class->set_property = valent_window_set_property;
 
   gtk_widget_class_set_template_from_resource (widget_class, "/plugins/gnome/valent-window.ui");
+  gtk_widget_class_bind_template_child (widget_class, ValentWindow, toast_overlay);
   gtk_widget_class_bind_template_child (widget_class, ValentWindow, view);
   gtk_widget_class_bind_template_child (widget_class, ValentWindow, progress_bar);
   gtk_widget_class_bind_template_child (widget_class, ValentWindow, device_list);
@@ -469,8 +478,32 @@ valent_window_class_init (ValentWindowClass *klass)
 }
 
 static void
+on_window_plugin_error (const char   *path,
+                        const char   *plugin_name,
+                        const GError *error,
+                        gpointer      user_data)
+{
+  ValentWindow *self = VALENT_WINDOW (user_data);
+  AdwToast *toast;
+
+  if (error == NULL || self->toast_overlay == NULL)
+    return;
+
+  toast = adw_toast_new_format ("%s: %s",
+                                plugin_name != NULL ? plugin_name : _("Plugin Error"),
+                                error->message);
+  adw_toast_set_button_label (toast, _("Preferences"));
+  adw_toast_set_action_name (toast, "win.preferences");
+  adw_toast_overlay_add_toast (self->toast_overlay, toast);
+}
+
+static void
 valent_window_init (ValentWindow *self)
 {
   gtk_widget_init_template (GTK_WIDGET (self));
+
+  self->error_watch_id = valent_extension_watch_errors (on_window_plugin_error,
+                                                        self,
+                                                        NULL);
 }
 

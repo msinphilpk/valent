@@ -4,6 +4,8 @@
 data/io.github.msinphilpk.ValentMS.desktop.in.in
 data/io.github.msinphilpk.ValentMS.gschema.xml
 data/metainfo/io.github.msinphilpk.ValentMS.metainfo.xml.in.in
+src/libvalent/core/valent-extension.c
+src/libvalent/device/valent-device-transfer.c
 src/libvalent/device/valent-device.c
 src/plugins/battery/battery.plugin.desktop.in
 src/plugins/battery/valent-battery-plugin.c
@@ -72,7 +74,9 @@ src/plugins/runcommand/valent-runcommand-plugin.c
 src/plugins/sftp/sftp.plugin.desktop.in
 src/plugins/sftp/valent-sftp-plugin.c
 src/plugins/share/share.plugin.desktop.in
+src/plugins/share/valent-share-download.c
 src/plugins/share/valent-share-plugin.c
+src/plugins/share/valent-share-upload.c
 src/plugins/sms/sms.plugin.desktop.in
 src/plugins/statusnotifier/statusnotifier.plugin.desktop.in
 src/plugins/statusnotifier/valent-statusnotifier-item.c

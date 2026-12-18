@@ -41,6 +41,11 @@ struct _ValentExtensionClass
   gpointer              padding[8];
 };
 
+typedef void (*ValentPluginErrorFunc) (const char   *path,
+                                       const char   *plugin_name,
+                                       const GError *error,
+                                       gpointer      user_data);
+
 VALENT_AVAILABLE_IN_1_0
 ValentContext     * valent_extension_get_context          (ValentExtension    *extension);
 VALENT_AVAILABLE_IN_1_0
@@ -55,6 +60,15 @@ void                valent_extension_plugin_state_changed (ValentExtension    *e
 VALENT_AVAILABLE_IN_1_0
 void                valent_extension_toggle_actions       (ValentExtension    *extension,
                                                            gboolean            enabled);
+VALENT_AVAILABLE_IN_1_0
+gboolean            valent_extension_lookup_error         (ValentContext      *context,
+                                                           GError            **error);
+VALENT_AVAILABLE_IN_1_0
+unsigned int        valent_extension_watch_errors         (ValentPluginErrorFunc  func,
+                                                           gpointer               user_data,
+                                                           GDestroyNotify         destroy_notify);
+VALENT_AVAILABLE_IN_1_0
+void                valent_extension_unwatch_errors       (unsigned int           watch_id);
 
 G_END_DECLS
 

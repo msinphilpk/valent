@@ -216,8 +216,11 @@ valent_share_download_file_notification (ValentSharePlugin *self,
   g_return_if_fail (VALENT_IS_TRANSFER (transfer));
   g_return_if_fail (VALENT_IS_SHARE_DOWNLOAD (transfer));
 
-  if ((n_files = g_list_model_get_n_items (G_LIST_MODEL (transfer))) == 0)
+  if (g_list_model_get_n_items (G_LIST_MODEL (transfer)) == 0)
     return;
+
+  n_files = MAX (g_list_model_get_n_items (G_LIST_MODEL (transfer)),
+                 valent_share_download_get_number_of_files (VALENT_SHARE_DOWNLOAD (transfer)));
 
   g_object_get (transfer,
                 "device", &device,

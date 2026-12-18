@@ -85,6 +85,16 @@ test_session_component_self (SessionComponentFixture *fixture,
 
   g_assert_true (valent_session_get_locked (fixture->session));
   g_assert_true (valent_session_adapter_get_locked (fixture->adapter));
+
+  /* Suspend inhibition refcounting */
+  g_assert_false (valent_session_get_inhibited (fixture->session));
+  valent_session_inhibit (fixture->session, "Transfer in progress");
+  valent_session_inhibit (fixture->session, "Transfer in progress");
+  g_assert_true (valent_session_get_inhibited (fixture->session));
+  valent_session_uninhibit (fixture->session);
+  g_assert_true (valent_session_get_inhibited (fixture->session));
+  valent_session_uninhibit (fixture->session);
+  g_assert_false (valent_session_get_inhibited (fixture->session));
 }
 
 int

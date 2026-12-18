@@ -21,6 +21,8 @@ struct _ValentPreferencesDialog
   GSettings            *settings;
   GHashTable           *pages;
   GHashTable           *rows;
+  GPtrArray            *error_rows;
+  unsigned int          error_watch_id;
 
   /* template */
   AdwPreferencesPage   *main_page;
@@ -159,8 +161,86 @@ on_settings_changed (GSettings               *settings,
  * PeasEngine Callbacks
  */
 static void
-plugin_row_add_extensions (AdwExpanderRow *plugin_row,
-                           PeasPluginInfo *info)
+plugin_switch_row_set_error (GtkWidget    *switch_row,
+                             const GError *error)
+{
+  g_assert (ADW_IS_SWITCH_ROW (switch_row));
+
+  if (error != NULL)
+    {
+      adw_action_row_set_subtitle (ADW_ACTION_ROW (switch_row), error->message);
+      adw_action_row_set_subtitle_lines (ADW_ACTION_ROW (switch_row), 0);
+      gtk_widget_add_css_class (switch_row, "error");
+    }
+  else
+    {
+      adw_action_row_set_subtitle (ADW_ACTION_ROW (switch_row), "");
+      gtk_widget_remove_css_class (switch_row, "error");
+    }
+}
+
+static void
+plugin_row_sync_errors (ValentPreferencesDialog *self)
+{
+  if (self->error_rows == NULL)
+    return;
+
+  for (unsigned int i = 0; i < self->error_rows->len; i++)
+    {
+      GtkWidget *row = g_ptr_array_index (self->error_rows, i);
+      ValentContext *context = g_object_get_data (G_OBJECT (row), "plugin-context");
+      GtkWidget *expander_row = g_object_get_data (G_OBJECT (row), "plugin-expander-row");
+      g_autoptr (GError) error = NULL;
+
+      if (context == NULL)
+        continue;
+
+      valent_extension_lookup_error (context, &error);
+      plugin_switch_row_set_error (row, error);
+
+      if (expander_row != NULL)
+        {
+          GtkWidget *error_icon = g_object_get_data (G_OBJECT (expander_row), "plugin-error-icon");
+          if (error_icon != NULL)
+            {
+              gboolean any_error = FALSE;
+
+              for (unsigned int j = 0; j < self->error_rows->len; j++)
+                {
+                  GtkWidget *peer = g_ptr_array_index (self->error_rows, j);
+
+                  if (g_object_get_data (G_OBJECT (peer), "plugin-expander-row") == expander_row &&
+                      gtk_widget_has_css_class (peer, "error"))
+                    {
+                      any_error = TRUE;
+                      break;
+                    }
+                }
+
+              gtk_widget_set_visible (error_icon, any_error);
+            }
+        }
+    }
+}
+
+static void
+on_preferences_error_changed (const char   *path,
+                              const char   *plugin_name,
+                              const GError *error,
+                              gpointer      user_data)
+{
+  ValentPreferencesDialog *self = VALENT_PREFERENCES_DIALOG (user_data);
+
+  plugin_row_sync_errors (self);
+}
+
+/*
+ * Plugin Rows
+ */
+static void
+plugin_row_add_extensions (ValentPreferencesDialog *self,
+                           AdwExpanderRow          *plugin_row,
+                           PeasPluginInfo          *info)
 {
   PeasEngine *engine = valent_get_plugin_engine ();
   GtkWidget *row;
@@ -171,6 +251,7 @@ plugin_row_add_extensions (AdwExpanderRow *plugin_row,
       g_autoptr (ValentContext) domain = NULL;
       g_autoptr (ValentContext) context = NULL;
       g_autoptr (GSettings) settings = NULL;
+      g_autoptr (GError) error = NULL;
 
       if (!peas_engine_provides_extension (engine, info, extension.gtype))
         continue;
@@ -203,6 +284,17 @@ plugin_row_add_extensions (AdwExpanderRow *plugin_row,
                               "plugin-settings",
                               g_steal_pointer (&settings),
                               g_object_unref);
+      g_object_set_data_full (G_OBJECT (row),
+                              "plugin-context",
+                              g_object_ref (context),
+                              g_object_unref);
+      g_object_set_data (G_OBJECT (row),
+                         "plugin-expander-row",
+                         plugin_row);
+      g_ptr_array_add (self->error_rows, row);
+
+      if (valent_extension_lookup_error (context, &error))
+        plugin_switch_row_set_error (row, error);
     }
 }
 
@@ -238,6 +330,7 @@ on_load_plugin (PeasEngine              *engine,
     {
       GtkWidget *row;
       GtkWidget *icon;
+      GtkWidget *error_icon;
 
       row = g_object_new (ADW_TYPE_EXPANDER_ROW,
                           "title",      title,
@@ -250,7 +343,19 @@ on_load_plugin (PeasEngine              *engine,
                            NULL);
       adw_expander_row_add_prefix (ADW_EXPANDER_ROW (row), icon);
 
-      plugin_row_add_extensions (ADW_EXPANDER_ROW (row), info);
+      error_icon = g_object_new (GTK_TYPE_IMAGE,
+                                 "accessible-role", GTK_ACCESSIBLE_ROLE_PRESENTATION,
+                                 "icon-name",       "dialog-error-symbolic",
+                                 "tooltip-text",    _("Plugin Error"),
+                                 "valign",          GTK_ALIGN_CENTER,
+                                 "visible",         FALSE,
+                                 NULL);
+      gtk_widget_add_css_class (error_icon, "error");
+      adw_expander_row_add_suffix (ADW_EXPANDER_ROW (row), error_icon);
+      g_object_set_data (G_OBJECT (row), "plugin-error-icon", error_icon);
+
+      plugin_row_add_extensions (self, ADW_EXPANDER_ROW (row), info);
+      plugin_row_sync_errors (self);
 
       gtk_list_box_insert (self->plugin_list, row, -1);
       g_hash_table_insert (self->rows, info, g_object_ref (row));
@@ -269,7 +374,17 @@ on_unload_plugin (PeasEngine              *engine,
     adw_preferences_dialog_remove (ADW_PREFERENCES_DIALOG (self), page);
 
   if (g_hash_table_steal_extended (self->rows, info, NULL, (void **)&row))
-    gtk_list_box_remove (self->plugin_list, row);
+    {
+      for (unsigned int i = self->error_rows->len; i > 0; i--)
+        {
+          GtkWidget *peer = g_ptr_array_index (self->error_rows, i - 1);
+
+          if (g_object_get_data (G_OBJECT (peer), "plugin-expander-row") == row)
+            g_ptr_array_remove_index_fast (self->error_rows, i - 1);
+        }
+
+      gtk_list_box_remove (self->plugin_list, row);
+    }
 }
 
 /*
@@ -536,7 +651,14 @@ valent_preferences_dialog_dispose (GObject *object)
 {
   ValentPreferencesDialog *self = VALENT_PREFERENCES_DIALOG (object);
 
+  if (self->error_watch_id > 0)
+    {
+      valent_extension_unwatch_errors (self->error_watch_id);
+      self->error_watch_id = 0;
+    }
+
   g_signal_handlers_disconnect_by_data (valent_get_plugin_engine (), self);
+  g_clear_pointer (&self->error_rows, g_ptr_array_unref);
   g_clear_object (&self->settings);
 
   gtk_widget_dispose_template (GTK_WIDGET (object),
@@ -663,5 +785,9 @@ valent_preferences_dialog_init (ValentPreferencesDialog *self)
 
   self->pages = g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
   self->rows = g_hash_table_new_full (NULL, NULL, NULL, g_object_unref);
+  self->error_rows = g_ptr_array_new ();
+  self->error_watch_id = valent_extension_watch_errors (on_preferences_error_changed,
+                                                        self,
+                                                        NULL);
 }
 

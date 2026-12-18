@@ -20,12 +20,19 @@ VALENT_AVAILABLE_IN_1_0
 ValentSession * valent_session_get_default (void);
 
 VALENT_AVAILABLE_IN_1_0
-gboolean        valent_session_get_active  (ValentSession *session);
+gboolean        valent_session_get_active    (ValentSession *session);
 VALENT_AVAILABLE_IN_1_0
-gboolean        valent_session_get_locked  (ValentSession *session);
+gboolean        valent_session_get_inhibited (ValentSession *session);
 VALENT_AVAILABLE_IN_1_0
-void            valent_session_set_locked  (ValentSession *session,
-                                            gboolean       state);
+gboolean        valent_session_get_locked    (ValentSession *session);
+VALENT_AVAILABLE_IN_1_0
+void            valent_session_set_locked    (ValentSession *session,
+                                              gboolean       state);
+VALENT_AVAILABLE_IN_1_0
+void            valent_session_inhibit       (ValentSession *session,
+                                              const char    *reason);
+VALENT_AVAILABLE_IN_1_0
+void            valent_session_uninhibit     (ValentSession *session);
 
 G_END_DECLS
 

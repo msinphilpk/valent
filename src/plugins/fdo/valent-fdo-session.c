@@ -5,6 +5,8 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
+#include <gio/gunixfdlist.h>
 #include <libpeas.h>
 #include <valent.h>
 
@@ -16,9 +18,12 @@ struct _ValentFdoSession
   ValentSessionAdapter  parent_instance;
 
   GDBusProxy           *proxy;
+  GCancellable         *inhibit_cancellable;
+  int                   inhibit_fd;
 
-  gboolean              active;
-  gboolean              locked;
+  unsigned int          active : 1;
+  unsigned int          inhibited : 1;
+  unsigned int          locked : 1;
 };
 
 static void   g_async_initable_iface_init (GAsyncInitableIface *iface);
@@ -36,11 +41,14 @@ on_properties_changed (GDBusProxy       *proxy,
                        GStrv             invalidated_properties,
                        ValentFdoSession *self)
 {
+  gboolean active;
+
   g_assert (VALENT_IS_FDO_SESSION (self));
 
-  if (!g_variant_lookup (changed_properties, "Active", "b", &self->active))
+  if (!g_variant_lookup (changed_properties, "Active", "b", &active))
     return;
 
+  self->active = !!active;
   g_object_notify (G_OBJECT (self), "active");
 }
 
@@ -101,6 +109,96 @@ valent_fdo_session_set_locked (ValentSessionAdapter *adapter,
                      NULL,
                      NULL,
                      NULL);
+}
+
+static void
+manager_inhibit_cb (GDBusConnection *connection,
+                    GAsyncResult    *result,
+                    gpointer         user_data)
+{
+  g_autoptr (ValentFdoSession) self = VALENT_FDO_SESSION (user_data);
+  g_autoptr (GUnixFDList) fd_list = NULL;
+  g_autoptr (GVariant) reply = NULL;
+  g_autoptr (GError) error = NULL;
+  int32_t fd_index = -1;
+  int fd = -1;
+
+  g_clear_object (&self->inhibit_cancellable);
+
+  reply = g_dbus_connection_call_with_unix_fd_list_finish (connection,
+                                                             &fd_list,
+                                                             result,
+                                                             &error);
+  if (reply == NULL)
+    {
+      if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        g_debug ("%s(): %s", G_STRFUNC, error->message);
+      return;
+    }
+
+  g_variant_get (reply, "(h)", &fd_index);
+  fd = g_unix_fd_list_get (fd_list, fd_index, &error);
+  if (fd < 0)
+    {
+      g_debug ("%s(): %s", G_STRFUNC, error->message);
+      return;
+    }
+
+  if (!self->inhibited || self->inhibit_fd >= 0)
+    {
+      g_clear_fd (&fd, NULL);
+      return;
+    }
+
+  self->inhibit_fd = fd;
+}
+
+static void
+valent_fdo_session_inhibit (ValentSessionAdapter *adapter,
+                            const char           *reason)
+{
+  ValentFdoSession *self = VALENT_FDO_SESSION (adapter);
+  GDBusConnection *connection;
+
+  g_assert (VALENT_IS_FDO_SESSION (self));
+
+  self->inhibited = TRUE;
+
+  if (self->inhibit_fd >= 0 || self->inhibit_cancellable != NULL || self->proxy == NULL)
+    return;
+
+  connection = g_dbus_proxy_get_connection (self->proxy);
+  self->inhibit_cancellable = g_cancellable_new ();
+  g_dbus_connection_call_with_unix_fd_list (connection,
+                                            "org.freedesktop.login1",
+                                            "/org/freedesktop/login1",
+                                            "org.freedesktop.login1.Manager",
+                                            "Inhibit",
+                                            g_variant_new ("(ssss)",
+                                                           "sleep",
+                                                           "Valent",
+                                                           reason != NULL ? reason : "Transfer in progress",
+                                                           "block"),
+                                            G_VARIANT_TYPE ("(h)"),
+                                            G_DBUS_CALL_FLAGS_NONE,
+                                            -1,
+                                            NULL,
+                                            self->inhibit_cancellable,
+                                            (GAsyncReadyCallback)manager_inhibit_cb,
+                                            g_object_ref (self));
+}
+
+static void
+valent_fdo_session_uninhibit (ValentSessionAdapter *adapter)
+{
+  ValentFdoSession *self = VALENT_FDO_SESSION (adapter);
+
+  g_assert (VALENT_IS_FDO_SESSION (self));
+
+  self->inhibited = FALSE;
+  g_cancellable_cancel (self->inhibit_cancellable);
+  g_clear_object (&self->inhibit_cancellable);
+  g_clear_fd (&self->inhibit_fd, NULL);
 }
 
 static void
@@ -295,6 +393,9 @@ valent_fdo_session_destroy (ValentObject *object)
 {
   ValentFdoSession *self = VALENT_FDO_SESSION (object);
 
+  g_cancellable_cancel (self->inhibit_cancellable);
+  g_clear_object (&self->inhibit_cancellable);
+  g_clear_fd (&self->inhibit_fd, NULL);
   g_clear_object (&self->proxy);
 
   VALENT_OBJECT_CLASS (valent_fdo_session_parent_class)->destroy (object);
@@ -314,10 +415,13 @@ valent_fdo_session_class_init (ValentFdoSessionClass *klass)
   session_class->get_active = valent_fdo_session_get_active;
   session_class->get_locked = valent_fdo_session_get_locked;
   session_class->set_locked = valent_fdo_session_set_locked;
+  session_class->inhibit = valent_fdo_session_inhibit;
+  session_class->uninhibit = valent_fdo_session_uninhibit;
 }
 
 static void
 valent_fdo_session_init (ValentFdoSession *self)
 {
+  self->inhibit_fd = -1;
 }
 

@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+#include <glib/gi18n.h>
 #include <gio/gio.h>
 #include <valent.h>
 
@@ -32,11 +33,14 @@ struct _ValentShareDownload
   ValentTransfer  parent_instance;
 
   ValentDevice   *device;
+  ValentSession  *session;
   GPtrArray      *items;
 
   unsigned int    position;
   int64_t         number_of_files;
   goffset         payload_size;
+  goffset         completed_bytes;
+  unsigned int    inhibited : 1;
 };
 
 static void       g_list_model_iface_init       (GListModelInterface *iface);
@@ -52,6 +56,62 @@ typedef enum {
 static GParamSpec *properties[PROP_DEVICE + 1] = { NULL, };
 
 
+static void
+valent_share_download_uninhibit (ValentShareDownload *self)
+{
+  if (self->inhibited && self->session != NULL)
+    {
+      valent_session_uninhibit (self->session);
+      self->inhibited = FALSE;
+    }
+}
+
+static goffset
+valent_share_download_get_item_size (ValentTransfer *transfer)
+{
+  g_autoptr (JsonNode) packet = NULL;
+
+  packet = valent_device_transfer_ref_packet (VALENT_DEVICE_TRANSFER (transfer));
+  return packet != NULL ? MAX (0, valent_packet_get_payload_size (packet)) : 0;
+}
+
+static void
+on_item_progress_changed (ValentTransfer      *item,
+                          GParamSpec          *pspec,
+                          ValentShareDownload *self)
+{
+  if (self->payload_size > 0)
+    {
+      goffset item_size = valent_share_download_get_item_size (item);
+      goffset transferred = self->completed_bytes +
+                            (goffset)(valent_transfer_get_progress (item) * item_size);
+      double progress = (double)transferred / (double)self->payload_size;
+
+      valent_transfer_set_progress (VALENT_TRANSFER (self),
+                                    CLAMP (progress, 0.0, 1.0));
+    }
+}
+
+static void   valent_transfer_execute_cb     (GObject      *object,
+                                          GAsyncResult *result,
+                                          gpointer      user_data);
+
+static void
+valent_share_download_start_item (ValentShareDownload *self,
+                                  ValentTransfer      *item,
+                                  GTask               *task)
+{
+  g_signal_connect_object (item,
+                           "notify::progress",
+                           G_CALLBACK (on_item_progress_changed),
+                           self,
+                           G_CONNECT_DEFAULT);
+  valent_transfer_execute (item,
+                           g_task_get_cancellable (task),
+                           valent_transfer_execute_cb,
+                           g_object_ref (task));
+}
+
 /*
  * ValentTransfer
  */
@@ -65,20 +125,31 @@ valent_transfer_execute_cb (GObject      *object,
   g_autoptr (GTask) task = G_TASK (user_data);
   g_autoptr (GError) error = NULL;
 
+  g_signal_handlers_disconnect_by_func (transfer,
+                                        on_item_progress_changed,
+                                        self);
+
   if (!valent_transfer_execute_finish (transfer, result, &error))
     {
+      valent_share_download_uninhibit (self);
       g_task_return_error (task, g_steal_pointer (&error));
       return;
+    }
+
+  self->completed_bytes += valent_share_download_get_item_size (transfer);
+  if (self->payload_size > 0)
+    {
+      double progress = (double)self->completed_bytes / (double)self->payload_size;
+
+      valent_transfer_set_progress (VALENT_TRANSFER (self),
+                                    CLAMP (progress, 0.0, 1.0));
     }
 
   if (self->position < self->items->len)
     {
       ValentTransfer *item = g_ptr_array_index (self->items, self->position++);
 
-      valent_transfer_execute (item,
-                               g_task_get_cancellable (task),
-                               valent_transfer_execute_cb,
-                               g_object_ref (task));
+      valent_share_download_start_item (self, item, task);
     }
   else if (self->position < self->number_of_files)
     {
@@ -89,6 +160,7 @@ valent_transfer_execute_cb (GObject      *object,
     }
   else
     {
+      valent_share_download_uninhibit (self);
       g_task_return_boolean (task, TRUE);
     }
 }
@@ -100,19 +172,20 @@ valent_share_download_timeout (gpointer data)
   GTask *task = G_TASK (data);
 
   if (g_task_return_error_if_cancelled (task))
-    return G_SOURCE_REMOVE;
+    {
+      valent_share_download_uninhibit (self);
+      return G_SOURCE_REMOVE;
+    }
 
   if (self->position < self->items->len)
     {
       ValentTransfer *item = g_ptr_array_index (self->items, self->position++);
 
-      valent_transfer_execute (item,
-                               g_task_get_cancellable (task),
-                               valent_transfer_execute_cb,
-                               g_object_ref (task));
+      valent_share_download_start_item (self, item, task);
     }
   else if (self->position < self->number_of_files)
     {
+      valent_share_download_uninhibit (self);
       g_task_return_new_error (task,
                                G_IO_ERROR,
                                G_IO_ERROR_PARTIAL_INPUT,
@@ -136,6 +209,13 @@ valent_share_download_execute (ValentTransfer      *transfer,
   g_assert (VALENT_IS_SHARE_DOWNLOAD (self));
   g_assert (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
 
+  self->session = valent_session_get_default ();
+  if (self->session != NULL)
+    {
+      valent_session_inhibit (self->session, _("File transfer in progress"));
+      self->inhibited = TRUE;
+    }
+
   task = g_task_new (self, cancellable, callback, user_data);
   g_task_set_source_tag (task, valent_share_download_execute);
 
@@ -143,10 +223,7 @@ valent_share_download_execute (ValentTransfer      *transfer,
     {
       ValentTransfer *item = g_ptr_array_index (self->items, self->position++);
 
-      valent_transfer_execute (item,
-                               g_task_get_cancellable (task),
-                               valent_transfer_execute_cb,
-                               g_object_ref (task));
+      valent_share_download_start_item (self, item, task);
     }
   else if (self->position < self->number_of_files)
     {
@@ -157,6 +234,7 @@ valent_share_download_execute (ValentTransfer      *transfer,
     }
   else
     {
+      valent_share_download_uninhibit (self);
       g_task_return_boolean (task, TRUE);
     }
 }
@@ -193,9 +271,7 @@ valent_share_download_get_n_items (GListModel *model)
 
   g_assert (VALENT_SHARE_DOWNLOAD (self));
 
-  /* FIXME: this indicates the number of total transfers, not the number of
-   *        items currently available in the list model. */
-  return self->number_of_files;
+  return self->items->len;
 }
 
 static void
@@ -214,6 +290,7 @@ valent_share_download_finalize (GObject *object)
 {
   ValentShareDownload *self = VALENT_SHARE_DOWNLOAD (object);
 
+  valent_share_download_uninhibit (self);
   g_clear_object (&self->device);
   g_clear_pointer (&self->items, g_ptr_array_unref);
 
@@ -324,7 +401,7 @@ valent_share_download_add_file (ValentShareDownload *download,
                                 JsonNode            *packet)
 {
   g_autoptr (ValentTransfer) item = NULL;
-  unsigned int position, added;
+  unsigned int position;
   int64_t number_of_files;
   goffset total_payload_size;
 
@@ -339,17 +416,14 @@ valent_share_download_add_file (ValentShareDownload *download,
     total_payload_size = download->payload_size + valent_packet_get_payload_size (packet);
 
   position = download->items->len;
-  added = number_of_files - download->number_of_files;
 
-  download->number_of_files = number_of_files;
+  download->number_of_files = MAX (number_of_files, (int64_t)position + 1);
   download->payload_size = total_payload_size;
 
   item = valent_device_transfer_new (download->device, packet, file);
   g_ptr_array_add (download->items, g_steal_pointer (&item));
 
-  /* FIXME: this indicates the number of total transfers, not the number of
-   *        items currently available in the list model. */
-  g_list_model_items_changed (G_LIST_MODEL (download), position, 0, added);
+  g_list_model_items_changed (G_LIST_MODEL (download), position, 0, 1);
 }
 
 /**
@@ -379,5 +453,23 @@ valent_share_download_update (ValentShareDownload *self,
                G_STRFUNC);
       return;
     }
+}
+
+/**
+ * valent_share_download_get_number_of_files:
+ * @download: a `ValentShareDownload`
+ *
+ * Get the total expected number of files in @download.
+ *
+ * Returns: the expected number of files
+ */
+unsigned int
+valent_share_download_get_number_of_files (ValentShareDownload *download)
+{
+  g_return_val_if_fail (VALENT_IS_SHARE_DOWNLOAD (download), 0);
+
+  return download->number_of_files > 0
+    ? (unsigned int)download->number_of_files
+    : download->items->len;
 }
 

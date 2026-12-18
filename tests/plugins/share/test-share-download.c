@@ -175,6 +175,62 @@ test_share_download_multiple (ValentTestFixture *fixture,
     }
 }
 
+static void
+on_download_progress (ValentTransfer *transfer,
+                      GParamSpec     *pspec,
+                      gpointer        user_data)
+{
+  double *last = user_data;
+  double progress = valent_transfer_get_progress (transfer);
+
+  g_assert_cmpfloat (progress, >=, *last);
+  g_assert_cmpfloat (progress, <=, 1.0);
+  *last = progress;
+}
+
+static void
+test_share_download_model_and_progress (ValentTestFixture *fixture,
+                                        gconstpointer      user_data)
+{
+  g_autoptr (ValentTransfer) transfer = NULL;
+  g_autoptr (GFile) file1 = NULL;
+  g_autoptr (GFile) file2 = NULL;
+  JsonNode *packet1;
+  JsonNode *packet_update;
+  JsonNode *packet2;
+  g_autoptr (ValentTransfer) item0 = NULL;
+  double last_progress = 0.0;
+
+  valent_test_fixture_connect (fixture);
+
+  transfer = valent_share_download_new (fixture->device);
+  g_signal_connect (transfer,
+                    "notify::progress",
+                    G_CALLBACK (on_download_progress),
+                    &last_progress);
+
+  packet1 = valent_test_fixture_lookup_packet (fixture, "share-multiple-1");
+  packet_update = valent_test_fixture_lookup_packet (fixture, "share-multiple-2");
+  packet2 = valent_test_fixture_lookup_packet (fixture, "share-multiple-3");
+  file1 = g_file_new_for_uri (test_file);
+  file2 = g_file_new_for_uri (test_file);
+
+  valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (transfer), file1, packet1);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (transfer)), ==, 1);
+  g_assert_cmpuint (valent_share_download_get_number_of_files (VALENT_SHARE_DOWNLOAD (transfer)), ==, 1);
+
+  valent_share_download_update (VALENT_SHARE_DOWNLOAD (transfer), packet_update);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (transfer)), ==, 1);
+  g_assert_cmpuint (valent_share_download_get_number_of_files (VALENT_SHARE_DOWNLOAD (transfer)), ==, 2);
+  item0 = g_list_model_get_item (G_LIST_MODEL (transfer), 0);
+  g_assert_nonnull (item0);
+  g_assert_null (g_list_model_get_item (G_LIST_MODEL (transfer), 1));
+
+  valent_share_download_add_file (VALENT_SHARE_DOWNLOAD (transfer), file2, packet2);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (transfer)), ==, 2);
+  g_assert_cmpuint (valent_share_download_get_number_of_files (VALENT_SHARE_DOWNLOAD (transfer)), ==, 3);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -193,6 +249,12 @@ main (int   argc,
               ValentTestFixture, path,
               valent_test_fixture_init,
               test_share_download_multiple,
+              valent_test_fixture_clear);
+
+  g_test_add ("/plugins/share/download-model-progress",
+              ValentTestFixture, path,
+              valent_test_fixture_init,
+              test_share_download_model_and_progress,
               valent_test_fixture_clear);
 
   return g_test_run ();

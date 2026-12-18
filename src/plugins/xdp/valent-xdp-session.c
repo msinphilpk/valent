@@ -16,7 +16,11 @@ struct _ValentXdpSession
 {
   ValentSessionAdapter  parent_instance;
 
+  GCancellable         *inhibit_cancellable;
+  int                   inhibit_cookie;
+
   unsigned int          active : 1;
+  unsigned int          inhibited : 1;
   unsigned int          locked : 1;
 };
 
@@ -66,6 +70,79 @@ valent_xdp_session_get_locked (ValentSessionAdapter *adapter)
   ValentXdpSession *self = VALENT_XDP_SESSION (adapter);
 
   return self->locked;
+}
+
+static void
+xdp_portal_session_inhibit_cb (GObject      *object,
+                               GAsyncResult *result,
+                               gpointer      user_data)
+{
+  XdpPortal *portal = XDP_PORTAL (object);
+  g_autoptr (ValentXdpSession) self = VALENT_XDP_SESSION (user_data);
+  g_autoptr (GError) error = NULL;
+  int cookie;
+
+  g_clear_object (&self->inhibit_cancellable);
+
+  cookie = xdp_portal_session_inhibit_finish (portal, result, &error);
+  if (cookie < 0)
+    {
+      if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        g_debug ("%s(): %s", G_STRFUNC, error->message);
+      return;
+    }
+
+  if (!self->inhibited || self->inhibit_cookie > 0)
+    {
+      xdp_portal_session_uninhibit (portal, cookie);
+      return;
+    }
+
+  self->inhibit_cookie = cookie;
+}
+
+static void
+valent_xdp_session_inhibit (ValentSessionAdapter *adapter,
+                            const char           *reason)
+{
+  ValentXdpSession *self = VALENT_XDP_SESSION (adapter);
+  g_autoptr (XdpParent) parent = NULL;
+
+  g_assert (VALENT_IS_XDP_SESSION (self));
+
+  self->inhibited = TRUE;
+
+  if (self->inhibit_cookie > 0 || self->inhibit_cancellable != NULL)
+    return;
+
+  parent = valent_xdp_get_parent ();
+  self->inhibit_cancellable = g_cancellable_new ();
+  xdp_portal_session_inhibit (valent_xdp_get_default (),
+                              parent,
+                              reason != NULL ? reason : "Transfer in progress",
+                              XDP_INHIBIT_FLAG_SUSPEND,
+                              self->inhibit_cancellable,
+                              xdp_portal_session_inhibit_cb,
+                              g_object_ref (self));
+}
+
+static void
+valent_xdp_session_uninhibit (ValentSessionAdapter *adapter)
+{
+  ValentXdpSession *self = VALENT_XDP_SESSION (adapter);
+
+  g_assert (VALENT_IS_XDP_SESSION (self));
+
+  self->inhibited = FALSE;
+  g_cancellable_cancel (self->inhibit_cancellable);
+  g_clear_object (&self->inhibit_cancellable);
+
+  if (self->inhibit_cookie > 0)
+    {
+      xdp_portal_session_uninhibit (valent_xdp_get_default (),
+                                    self->inhibit_cookie);
+      self->inhibit_cookie = 0;
+    }
 }
 
 /*
@@ -145,6 +222,7 @@ valent_xdp_session_destroy (ValentObject *object)
   ValentXdpSession *self = VALENT_XDP_SESSION (object);
   XdpPortal *portal = valent_xdp_get_default ();
 
+  valent_xdp_session_uninhibit (VALENT_SESSION_ADAPTER (self));
   g_signal_handlers_disconnect_by_data (portal, self);
   xdp_portal_session_monitor_stop (portal);
 
@@ -164,6 +242,8 @@ valent_xdp_session_class_init (ValentXdpSessionClass *klass)
 
   session_class->get_active = valent_xdp_session_get_active;
   session_class->get_locked = valent_xdp_session_get_locked;
+  session_class->inhibit = valent_xdp_session_inhibit;
+  session_class->uninhibit = valent_xdp_session_uninhibit;
 }
 
 static void

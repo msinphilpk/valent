@@ -99,6 +99,14 @@ test_fdo_session_adapter (FdoSessionFixture *fixture,
   valent_test_await_signal (fixture->session, "notify");
   g_assert_true (valent_session_get_locked (fixture->session));
 
+  VALENT_TEST_CHECK ("Adapter inhibits and uninhibits suspend");
+  g_assert_false (valent_session_get_inhibited (fixture->session));
+  valent_session_inhibit (fixture->session, "File transfer in progress");
+  g_assert_true (valent_session_get_inhibited (fixture->session));
+  valent_test_await_timeout (100);
+  valent_session_uninhibit (fixture->session);
+  g_assert_false (valent_session_get_inhibited (fixture->session));
+
   g_signal_handlers_disconnect_by_data (fixture->session, fixture);
 }
 
