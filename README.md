@@ -40,6 +40,24 @@ flatpak-builder --user --install --force-clean _flatpak \
 flatpak run io.github.msinphilpk.ValentMS
 ```
 
+### Optional Flatpak Permissions
+
+By default, the Flatpak runs inside the filtered D-Bus sandbox without host command execution (`org.freedesktop.Flatpak`) or unrestricted session-bus monitoring (`--socket=session-bus`):
+
+* **Run Command on the host** (also enables reading host-only `/tmp` album art):
+
+  ```sh
+  flatpak override --user --talk-name=org.freedesktop.Flatpak io.github.msinphilpk.ValentMS
+  ```
+
+* **Desktop-to-phone notification mirroring** (`org.freedesktop.DBus.Monitoring.BecomeMonitor` is blocked by Flatpak's D-Bus proxy without full session-bus access):
+
+  ```sh
+  flatpak override --user --socket=session-bus io.github.msinphilpk.ValentMS
+  ```
+
+To revoke overrides, run `flatpak override --user --reset io.github.msinphilpk.ValentMS`.
+
 Or build natively with Meson:
 
 ```sh

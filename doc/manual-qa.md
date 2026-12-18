@@ -74,6 +74,11 @@ Expected:
 
 ### Notifications (`#983`)
 
+*Note:* Inside Flatpak, `BecomeMonitor` requires opting in with
+`flatpak override --user --socket=session-bus io.github.msinphilpk.ValentMS`
+(and host Run Command requires
+`flatpak override --user --talk-name=org.freedesktop.Flatpak io.github.msinphilpk.ValentMS`).
+
 * **XFCE (`xfce4-notifyd`) / `mako` / `dunst` / `swaync` / KDE Plasma:**
   confirm `BecomeMonitor` receives desktop notifications and forwards them to
   the phone, and phone notifications appear with icons (`#1082`) and focus
