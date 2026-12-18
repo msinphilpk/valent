@@ -55,6 +55,9 @@
                         <property name="valign">end</property>
                         <property name="selection-mode">none</property>
                         <property name="activate-on-single-click">0</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Messages</property>
+                        </accessibility>
                       </object>
                     </property>
                   </object>
@@ -88,6 +91,9 @@
                     <property name="placeholder-text" translatable="yes">Type a message</property>
                     <signal name="activate" handler="on_entry_activated" swapped="no"/>
                     <signal name="changed" handler="on_entry_changed" swapped="no"/>
+                    <accessibility>
+                      <property name="label" translatable="yes">Message</property>
+                    </accessibility>
                   </object>
                 </property>
                 <property name="end-widget">

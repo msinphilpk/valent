@@ -11,6 +11,17 @@
     <property name="default-width">360</property>
     <property name="default-height">648</property>
     <child>
+      <object class="GtkShortcutController">
+        <property name="scope">global</property>
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">&lt;Control&gt;w</property>
+            <property name="action">action(window.close)</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwBreakpoint">
         <condition>max-width: 640sp</condition>
         <setter object="content_view" property="collapsed">1</setter>
@@ -31,6 +42,9 @@
                   <object class="AdwHeaderBar">
                     <property name="title-widget">
                       <object class="GtkDropDown" id="mixer_adapter">
+                        <accessibility>
+                          <property name="label" translatable="yes">Mixer</property>
+                        </accessibility>
                         <binding name="model">
                           <lookup name="mixers">ValentMediaWindow</lookup>
                         </binding>
@@ -92,15 +106,22 @@
                     <child type="start">
                       <object class="GtkToggleButton">
                         <property name="icon-name">valent-mixer-controls-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Mixer</property>
                         <property name="active"
                                   bind-source="content_view"
                                   bind-property="show-sidebar"
                                   bind-flags="bidirectional|sync-create"/>
+                        <accessibility>
+                          <property name="label" translatable="yes">Mixer</property>
+                        </accessibility>
                       </object>
                     </child>
                     <child type="title">
                       <object class="GtkDropDown" id="media_player">
                         <property name="hexpand">1</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Media Player</property>
+                        </accessibility>
                         <property name="model">
                           <object class="GtkFlattenListModel">
                             <binding name="model">

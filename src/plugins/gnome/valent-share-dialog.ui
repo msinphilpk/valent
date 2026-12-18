@@ -45,6 +45,9 @@
                           <object class="GtkListBox">
                             <property name="accessible-role">group</property>
                             <property name="selection-mode">none</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Content</property>
+                            </accessibility>
                             <child>
                               <object class="AdwActionRow">
                                 <property name="title" translatable="yes">Pick Files</property>

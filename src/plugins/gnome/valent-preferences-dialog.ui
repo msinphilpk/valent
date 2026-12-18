@@ -116,6 +116,9 @@
               <object class="GtkListBox" id="plugin_list">
                 <property name="hexpand">1</property>
                 <property name="selection-mode">none</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Plugins</property>
+                </accessibility>
                 <child type="placeholder">
                   <object class="GtkLabel">
                     <property name="height-request">56</property>

@@ -75,6 +75,9 @@
           <object class="GtkListBox" id="attachment_list">
             <property name="halign">start</property>
             <property name="visible">0</property>
+            <accessibility>
+              <property name="label" translatable="yes">Attachments</property>
+            </accessibility>
             <layout>
               <property name="column">1</property>
               <property name="row">1</property>

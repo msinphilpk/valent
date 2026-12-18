@@ -160,11 +160,18 @@ stream_list_create (gpointer item,
   gtk_check_button_set_child (GTK_CHECK_BUTTON (radio), label);
 
   button = g_object_new (GTK_TYPE_TOGGLE_BUTTON,
-                         "active",    valent_mixer_stream_get_muted (stream),
-                         "icon-name", "audio-volume-medium-symbolic",
+                         "active",       valent_mixer_stream_get_muted (stream),
+                         "icon-name",    "audio-volume-medium-symbolic",
+                         "tooltip-text", _("Mute"),
                          NULL);
   gtk_widget_add_css_class (button, "circular");
   gtk_widget_add_css_class (button, "flat");
+  gtk_accessible_update_property (GTK_ACCESSIBLE (button),
+                                  GTK_ACCESSIBLE_PROPERTY_LABEL, _("Mute"),
+                                  -1);
+  gtk_accessible_update_relation (GTK_ACCESSIBLE (button),
+                                  GTK_ACCESSIBLE_RELATION_DESCRIBED_BY, label, NULL,
+                                  -1);
   g_signal_connect_object (stream,
                            "notify::muted",
                            G_CALLBACK (update_icon_cb),
@@ -192,6 +199,9 @@ stream_list_create (gpointer item,
                         "adjustment", adjustment,
                         "hexpand",    TRUE,
                         NULL);
+  gtk_accessible_update_relation (GTK_ACCESSIBLE (slider),
+                                  GTK_ACCESSIBLE_RELATION_LABELLED_BY, label, NULL,
+                                  -1);
   g_signal_connect_object (slider,
                            "change-value",
                            G_CALLBACK (on_change_value),

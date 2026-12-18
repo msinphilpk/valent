@@ -252,6 +252,9 @@
                                         <property name="child">
                                           <object class="GtkListBox" id="search_list">
                                             <signal name="row-activated" handler="on_search_selected" swapped="no"/>
+                                            <accessibility>
+                                              <property name="label" translatable="yes">Search Results</property>
+                                            </accessibility>
                                             <child type="placeholder">
                                               <object class="AdwStatusPage">
                                                 <property name="icon-name">edit-find-symbolic</property>

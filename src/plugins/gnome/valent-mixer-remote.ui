@@ -24,6 +24,9 @@
             <property name="spacing">16</property>
             <child>
               <object class="GtkListBox" id="stream_list">
+                <accessibility>
+                  <property name="label" translatable="yes">Audio Streams</property>
+                </accessibility>
                 <style>
                   <class name="boxed-list-separate"/>
                 </style>

@@ -35,6 +35,9 @@
             <property name="title-widget">
               <object class="GtkDropDown" id="input_adapter">
                 <property name="hexpand">1</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Device</property>
+                </accessibility>
                 <property name="factory">
                   <object class="GtkBuilderListItemFactory">
                     <property name="bytes"><![CDATA[

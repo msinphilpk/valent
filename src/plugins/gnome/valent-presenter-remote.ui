@@ -10,6 +10,17 @@
     <property name="height-request">294</property>
     <property name="default-width">360</property>
     <property name="default-height">648</property>
+    <child>
+      <object class="GtkShortcutController">
+        <property name="scope">global</property>
+        <child>
+          <object class="GtkShortcut">
+            <property name="trigger">&lt;Control&gt;w</property>
+            <property name="action">action(window.close)</property>
+          </object>
+        </child>
+      </object>
+    </child>
     <property name="content">
       <object class="GtkBox">
         <property name="orientation">vertical</property>
