@@ -5,11 +5,50 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-17. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-18. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-18 (session 10)
+
+* Completed the remaining **Phase 2 (Security and protocol hardening)** items:
+  * **Fuzzing (`-Dfuzz_tests=true`):** wired `fuzz_tests` (`VALENT_TEST_FUZZ=1`)
+    in `tests/meson.build` and `tests/fixtures/`, fixed the missing
+    `config.h` include in `tests/fixtures/valent-test-fixture.c` (which had
+    silently kept `HAVE_WALBOTTLE` disabled across all plugin fuzz tests), and
+    added `valent_test_fuzz_begin()` / `valent_test_fuzz_end()` and
+    `valent_test_schema_generate()` in `tests/fixtures/valent-test-utils.c`.
+  * Fixed three bugs uncovered by enabling `libwalbottle` + ASan fuzzing:
+    `g_assert_not_reached()` crash and non-string `playerList` handling in
+    `src/plugins/mpris/vdp-mpris-adapter.c`, `g_critical` on malformed
+    identity fields in `src/libvalent/device/valent-device.c`, and a
+    `StreamState` / signal-handler leak in `media_state_free()` /
+    `media_state_restore()` in `src/plugins/telephony/valent-telephony-plugin.c`.
+  * Added packet, identity, pair, and LAN handshake fuzzers in
+    `tests/libvalent/device/test-packet.c` (`/libvalent/device/packet/fuzz`),
+    `tests/libvalent/device/test-device.c` (`/libvalent/device/device/fuzz`),
+    and `tests/plugins/lan/test-lan-plugin.c` (`/plugins/lan/fuzz`), plus a
+    `fuzz` stage in `build-aux/ci/` and scheduled `.github/workflows/fuzz.yml`.
+  * **Flatpak sandbox hardening:** dropped `--socket=session-bus`,
+    `--talk-name=org.freedesktop.DBus`, and `--talk-name=org.freedesktop.Flatpak`
+    from `build-aux/flatpak/io.github.msinphilpk.ValentMS.json` and
+    `.Devel.json`, added explicit `--talk-name`s (`org.freedesktop.Notifications`,
+    `org.gtk.Notifications`, `org.kde.StatusNotifierWatcher`), and documented
+    opt-in `flatpak override` commands in `README.md` and `doc/manual-qa.md`.
+  * **Pairing and share protections:** added per-device rejection cooldown,
+    sliding-window pairing rate-limiting, unpaired reply throttling, and a
+    concurrent incoming pairing cap in `src/libvalent/device/valent-device.c`;
+    added incoming share rate-limiting, path-traversal filename sanitization,
+    and user confirmation (`share.accept` / `share.reject`) before downloading
+    files, opening `open: true` files, or opening incoming URLs in
+    `src/plugins/share/valent-share-plugin.c`, with updated regression tests in
+    `tests/libvalent/device/test-device.c`,
+    `tests/plugins/share/test-share-plugin.c`, and
+    `tests/plugins/share/test-share-download.c`.
+  * **Security policy:** updated `.github/SECURITY.md` with supported version
+    policy and vulnerability response/disclosure timelines.
 
 ### 2026-12-17 (session 9)
 
@@ -223,12 +262,13 @@ the CI retried it once and reported it (fixed and removed in session 2).
 ### Next session, in order
 
 Phase 0, Phase 1 code items (`#624`/`#1087`, wlroots remote input, `#431`,
-`#983`, `#652`, non-GNOME autostart), and Phase 2 `#712` + certificate pinning /
-TLS SNI checks are implemented and tested. Next up:
+`#983`, `#652`, non-GNOME autostart), and Phase 2 (Security and protocol
+hardening) code items are implemented and tested. Next up:
 
-1. **Continue Phase 2 (Security and protocol hardening):** scheduled fuzzing
-   (`-Dfuzz_tests=true`) and identity/handshake packet fuzzers, narrowing Flatpak
-   permissions, rate-limiting pairing/shares, and updating `SECURITY.md`.
+1. **Start Phase 3 (Feature completeness and UX):** handle incoming
+   `kdeconnect.notification.action` / `.reply` / `.request`, `#576`
+   (remove/forget unpaired devices), `#463` / `#1014` / `#892` (telephony/SMS),
+   `#917` / `#856` / byte-level share progress, and `#418` accessibility.
 2. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
    Flatpak MPRIS album art, and autostart across target DEs).
@@ -246,7 +286,7 @@ scheme for the first fork release (see Phase 4).
 | Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
 | Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
 | DE independence | In progress. Background clipboard sync (`ext-data-control-v1` / `zwlr-data-control-v1`), wlroots remote input (`zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1`), and the StatusNotifierItem tray icon (`statusnotifier` plugin) are implemented and verified with mock tests; live DE/compositor QA remains. |
-| Sandbox | The Flatpak has `--socket=session-bus` and `--talk-name=org.freedesktop.Flatpak` (host command execution), so the sandbox protects very little. |
+| Sandbox | Flatpak drops `--socket=session-bus`, `org.freedesktop.DBus`, and `org.freedesktop.Flatpak` in favour of explicit `--talk-name`s, with documented opt-in overrides for host Run Command and `BecomeMonitor` notification mirroring. |
 | Identity | Renamed to `valent-ms` / `io.github.msinphilpk.ValentMS` (see below). |
 
 ## Fork identity (decided 2026-12-02)
@@ -411,15 +451,21 @@ Exit criteria: the QA matrix passes on all target DEs.
       checks in the LAN handshake, and channel verification in
       `valent_device_add_channel()` (verified with `test-lan-plugin` and
       `test-device`). `[Claude review]`
-- [ ] Turn on fuzzing (`-Dfuzz_tests=true`) in scheduled CI, and extend the
-      packet schema fuzzers to identity/handshake parsing.
-- [ ] Narrow the Flatpak permissions. Drop `--socket=session-bus` in favour of
-      explicit `--talk-name`s where possible. Gate `org.freedesktop.Flatpak`
-      (host spawn for Run Command) behind a documented, opt-in path, because
-      Flathub will challenge it. `[Claude review]`
-- [ ] Rate-limit or confirm pairing requests and incoming shares (avoid
-      notification and transfer flooding from unpaired peers). `[Claude review]`
-- [ ] Update `SECURITY.md` with supported versions and response times.
+- [x] Turn on fuzzing (`-Dfuzz_tests=true`) in scheduled CI, and extend the
+      packet schema fuzzers to identity/handshake parsing (`test-packet`,
+      `test-device`, `test-lan-plugin`, `build-aux/ci/` `fuzz` stage, and
+      `.github/workflows/fuzz.yml`).
+- [x] Narrow the Flatpak permissions: dropped `--socket=session-bus`,
+      `org.freedesktop.DBus`, and `org.freedesktop.Flatpak` from the Flatpak
+      manifests in favour of explicit `--talk-name`s, and documented opt-in
+      `flatpak override` commands in `README.md` and `doc/manual-qa.md`.
+      `[Claude review]`
+- [x] Rate-limit or confirm pairing requests and incoming shares
+      (`ValentDevice` rejection cooldown + rate limit + concurrent cap;
+      `ValentSharePlugin` rate limit + filename sanitization + `share.accept` /
+      `share.reject` confirmation for incoming files, `open: true`, and URLs).
+      `[Claude review]`
+- [x] Update `SECURITY.md` with supported versions and response times.
 
 Exit criteria: no open `security`-labelled issues, and a third-party or
 self-review of the LAN handshake and pairing path, written down (`[Claude review]`).
