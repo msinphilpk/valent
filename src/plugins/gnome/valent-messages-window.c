@@ -82,6 +82,54 @@ lookup_contact_cb (ValentContactsAdapter *adapter,
   valent_message_row_set_contact (row, contact);
 }
 
+typedef struct
+{
+  ValentMessageRow  *row;
+  GStrv              names;
+  unsigned int       index;
+  unsigned int       n_names;
+} SidebarGroupLookup;
+
+static void
+sidebar_group_lookup_free (SidebarGroupLookup *lookup)
+{
+  g_clear_object (&lookup->row);
+  g_clear_pointer (&lookup->names, g_strfreev);
+  g_free (lookup);
+}
+
+static void
+sidebar_group_lookup_cb (ValentContactsAdapter *adapter,
+                         GAsyncResult          *result,
+                         SidebarGroupLookup    *lookup)
+{
+  g_autoptr (EContact) contact = NULL;
+  g_autoptr (GError) error = NULL;
+
+  contact = valent_contacts_adapter_reverse_lookup_finish (adapter, result, &error);
+  if (contact != NULL)
+    {
+      const char *name = e_contact_get_const (contact, E_CONTACT_FULL_NAME);
+
+      if (name != NULL && *name != '\0')
+        {
+          g_autofree char *joined = NULL;
+          g_autoptr (EContact) group = e_contact_new ();
+
+          g_set_str (&lookup->names[lookup->index], name);
+          joined = g_strjoinv (", ", lookup->names);
+          e_contact_set (group, E_CONTACT_FULL_NAME, joined);
+          valent_message_row_set_contact (lookup->row, group);
+        }
+    }
+  else if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    {
+      g_warning ("%s(): %s", G_STRFUNC, error->message);
+    }
+
+  g_clear_pointer (&lookup, sidebar_group_lookup_free);
+}
+
 static void
 search_contacts_cb (ValentContactsAdapter *adapter,
                     GAsyncResult          *result,
@@ -480,6 +528,49 @@ on_search_selected (GtkListBox           *box,
 /*
  * Sidebar
  */
+static GStrv
+sidebar_get_addresses (GListModel    *thread,
+                       ValentMessage *message)
+{
+  g_auto (GStrv) participants = NULL;
+  g_autoptr (GStrvBuilder) builder = g_strv_builder_new ();
+
+  g_object_get (thread, "participants", &participants, NULL);
+  if (participants != NULL && participants[0] != NULL)
+    {
+      for (size_t i = 0; participants[i] != NULL; i++)
+        {
+          if (*participants[i] != '\0')
+            g_strv_builder_add (builder, participants[i]);
+        }
+    }
+  else if (message != NULL)
+    {
+      const char *sender = valent_message_get_sender (message);
+      const char * const *recipients = valent_message_get_recipients (message);
+
+      if (valent_message_get_box (message) == VALENT_MESSAGE_BOX_INBOX &&
+          sender != NULL && *sender != '\0')
+        {
+          g_strv_builder_add (builder, sender);
+        }
+      else if (recipients != NULL && recipients[0] != NULL)
+        {
+          for (size_t i = 0; recipients[i] != NULL; i++)
+            {
+              if (*recipients[i] != '\0')
+                g_strv_builder_add (builder, recipients[i]);
+            }
+        }
+      else if (sender != NULL && *sender != '\0')
+        {
+          g_strv_builder_add (builder, sender);
+        }
+    }
+
+  return g_strv_builder_end (builder);
+}
+
 static GtkWidget *
 sidebar_list_create (gpointer item,
                      gpointer user_data)
@@ -487,9 +578,8 @@ sidebar_list_create (gpointer item,
   ValentMessagesWindow *window = VALENT_MESSAGES_WINDOW (user_data);
   GListModel *thread = G_LIST_MODEL (item);
   g_autoptr (ValentMessage) message = NULL;
-  ValentMessageBox box = VALENT_MESSAGE_BOX_ALL;
-  const char * const *recipients = NULL;
-  const char *medium = NULL;
+  g_auto (GStrv) addresses = NULL;
+  unsigned int n_addresses = 0;
   GtkWidget *row;
 
   g_object_get (thread, "latest-message", &message, NULL);
@@ -504,46 +594,68 @@ sidebar_list_create (gpointer item,
                           g_object_ref (thread),
                           g_object_unref);
 
-  // TODO: participant-based avatar for sidebar rows
-  if (message != NULL)
-    box = valent_message_get_box (message);
+  addresses = sidebar_get_addresses (thread, message);
+  n_addresses = addresses != NULL ? g_strv_length (addresses) : 0;
 
-  if (box == VALENT_MESSAGE_BOX_INBOX)
+  if (n_addresses == 0)
     {
-      medium = valent_message_get_sender (message);
-    }
-  else if (box == VALENT_MESSAGE_BOX_SENT)
-    {
-      recipients = valent_message_get_recipients (message);
-      if (recipients != NULL)
-        medium = recipients[0];
-    }
+      g_autoptr (EContact) contact = e_contact_new ();
 
-  if (window->contacts_adapter != NULL &&
-      medium != NULL && *medium != '\0')
-    {
-      g_autoptr (GCancellable) cancellable = NULL;
-
-      cancellable = g_cancellable_new ();
-      g_signal_connect_object (row,
-                               "destroy",
-                               G_CALLBACK (g_cancellable_cancel),
-                               cancellable,
-                               G_CONNECT_SWAPPED);
-      valent_contacts_adapter_reverse_lookup (window->contacts_adapter,
-                                              medium,
-                                              cancellable,
-                                              (GAsyncReadyCallback) lookup_contact_cb,
-                                              row);
-    }
-  else
-    {
-      g_autoptr (EContact) contact = NULL;
-
-      contact = e_contact_new ();
       e_contact_set (contact, E_CONTACT_FULL_NAME, _("Unknown"));
       e_contact_set (contact, E_CONTACT_PHONE_OTHER, _("Unknown sender"));
       valent_message_row_set_contact (VALENT_MESSAGE_ROW (row), contact);
+    }
+  else
+    {
+      g_autoptr (EContact) placeholder = e_contact_new ();
+      g_autofree char *joined = g_strjoinv (", ", addresses);
+
+      e_contact_set (placeholder, E_CONTACT_FULL_NAME, joined);
+      if (n_addresses == 1)
+        e_contact_set (placeholder, E_CONTACT_PHONE_OTHER, addresses[0]);
+      valent_message_row_set_contact (VALENT_MESSAGE_ROW (row), placeholder);
+
+      if (window->contacts_adapter != NULL)
+        {
+          g_autoptr (GCancellable) cancellable = g_cancellable_new ();
+
+          g_signal_connect_object (row,
+                                   "destroy",
+                                   G_CALLBACK (g_cancellable_cancel),
+                                   cancellable,
+                                   G_CONNECT_SWAPPED);
+
+          if (n_addresses == 1)
+            {
+              valent_contacts_adapter_reverse_lookup (window->contacts_adapter,
+                                                      addresses[0],
+                                                      cancellable,
+                                                      (GAsyncReadyCallback) lookup_contact_cb,
+                                                      row);
+            }
+          else
+            {
+              GStrv shared_names = g_strdupv (addresses);
+
+              for (unsigned int i = 0; i < n_addresses; i++)
+                {
+                  SidebarGroupLookup *lookup = g_new0 (SidebarGroupLookup, 1);
+
+                  lookup->row = g_object_ref (VALENT_MESSAGE_ROW (row));
+                  lookup->names = g_strdupv (shared_names);
+                  lookup->index = i;
+                  lookup->n_names = n_addresses;
+
+                  valent_contacts_adapter_reverse_lookup (window->contacts_adapter,
+                                                          addresses[i],
+                                                          cancellable,
+                                                          (GAsyncReadyCallback) sidebar_group_lookup_cb,
+                                                          lookup);
+                }
+
+              g_strfreev (shared_names);
+            }
+        }
     }
 
   return row;

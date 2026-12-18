@@ -38,7 +38,7 @@ WHERE {
   ?communicationChannel rdf:type vmo:CommunicationChannel ;
                         vmo:communicationChannelId ?threadId .
   OPTIONAL {
-    ?communicationChannel vmo:hasParticipant ?participant
+    ?communicationChannel vmo:hasParticipant/(nco:phoneNumber|nco:emailAddress) ?participant
   }
   OPTIONAL {
     ?message nmo:primaryMessageRecipient/(nco:phoneNumber|nco:emailAddress) ?recipient

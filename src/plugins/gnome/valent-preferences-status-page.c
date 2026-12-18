@@ -75,23 +75,16 @@ get_volume (GValue   *value,
             GVariant *variant,
             gpointer  user_data)
 {
-  switch (g_variant_get_int32 (variant))
-    {
-    case VOLUME_NOTHING:
-      g_value_set_uint (value, 0);
-      return TRUE;
+  int32_t volume = g_variant_get_int32 (variant);
 
-    case VOLUME_LOWER:
-      g_value_set_uint (value, 1);
-      return TRUE;
+  if (volume < 0)
+    g_value_set_uint (value, 0);
+  else if (volume == 0)
+    g_value_set_uint (value, 2);
+  else
+    g_value_set_uint (value, 1);
 
-    case VOLUME_MUTE:
-      g_value_set_uint (value, 2);
-      return TRUE;
-
-    default:
-      return FALSE;
-    }
+  return TRUE;
 }
 
 static GVariant *

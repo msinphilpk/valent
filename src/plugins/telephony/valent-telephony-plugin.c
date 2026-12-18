@@ -99,8 +99,21 @@ stream_state_update (StreamState *state,
     }
   else if (level > 0)
     {
-      state->current_level = level;
-      valent_mixer_stream_set_level (state->stream, level);
+      if (state->current_muted)
+        {
+          state->current_muted = FALSE;
+          valent_mixer_stream_set_muted (state->stream, FALSE);
+        }
+
+      if (valent_mixer_stream_get_level (state->stream) > (unsigned int)level)
+        {
+          state->current_level = level;
+          valent_mixer_stream_set_level (state->stream, level);
+        }
+      else
+        {
+          state->current_level = valent_mixer_stream_get_level (state->stream);
+        }
     }
 }
 

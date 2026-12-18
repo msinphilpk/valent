@@ -374,6 +374,30 @@ test_telephony_plugin_mute_call (ValentTestFixture *fixture,
   valent_test_fixture_handle_packet (fixture, packet);
 }
 
+static void
+test_telephony_plugin_low_volume (ValentTestFixture *fixture,
+                                  gconstpointer      user_data)
+{
+  MixerInfo *info = fixture->data;
+  JsonNode *packet;
+
+  valent_mixer_stream_set_level (info->speakers, 10);
+  valent_test_fixture_connect (fixture);
+
+  VALENT_TEST_CHECK ("Plugin does not raise volume below threshold on `ringing`");
+  packet = valent_test_fixture_lookup_packet (fixture, "ringing");
+  valent_test_fixture_handle_packet (fixture, packet);
+  valent_test_await_pending ();
+
+  g_assert_cmpuint (valent_mixer_stream_get_level (info->speakers), ==, 10);
+
+  packet = valent_test_fixture_lookup_packet (fixture, "ringing-cancel");
+  valent_test_fixture_handle_packet (fixture, packet);
+  valent_test_await_pending ();
+
+  g_assert_cmpuint (valent_mixer_stream_get_level (info->speakers), ==, 10);
+}
+
 static const char *schemas[] = {
   "/tests/kdeconnect.telephony.json",
   "/tests/kdeconnect.telephony.request_mute.json",
@@ -427,6 +451,12 @@ main (int   argc,
               ValentTestFixture, path,
               telephony_plugin_fixture_set_up,
               test_telephony_plugin_mute_call,
+              valent_test_fixture_clear);
+
+  g_test_add ("/plugins/telephony/low-volume",
+              ValentTestFixture, path,
+              telephony_plugin_fixture_set_up,
+              test_telephony_plugin_low_volume,
               valent_test_fixture_clear);
 
   g_test_add ("/plugins/telephony/fuzz",

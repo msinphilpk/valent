@@ -160,6 +160,105 @@ message_list_header_func (GtkListBoxRow *row,
  *
  * Returns: (transfer none): a `GtkWidget`
  */
+typedef struct
+{
+  ValentConversationPage *page;
+  char                   *medium;
+} ParticipantLookup;
+
+static void
+participant_lookup_free (ParticipantLookup *lookup)
+{
+  g_clear_object (&lookup->page);
+  g_clear_pointer (&lookup->medium, g_free);
+  g_free (lookup);
+}
+
+static void
+participant_lookup_cb (ValentContactsAdapter *adapter,
+                       GAsyncResult          *result,
+                       ParticipantLookup     *lookup)
+{
+  g_autoptr (EContact) contact = NULL;
+  g_autoptr (GError) error = NULL;
+
+  contact = valent_contacts_adapter_reverse_lookup_finish (adapter, result, &error);
+  if (contact != NULL)
+    {
+      valent_conversation_page_add_participant (lookup->page,
+                                                contact,
+                                                lookup->medium);
+    }
+  else if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    {
+      g_warning ("%s(): %s", G_STRFUNC, error->message);
+    }
+
+  g_clear_pointer (&lookup, participant_lookup_free);
+}
+
+static void
+valent_conversation_page_ensure_participant (ValentConversationPage *self,
+                                           const char             *medium)
+{
+  g_assert (VALENT_IS_CONVERSATION_PAGE (self));
+
+  if (medium == NULL || *medium == '\0')
+    return;
+
+  if (g_hash_table_contains (self->participants, medium))
+    return;
+
+  {
+    g_autoptr (EContact) contact = e_contact_new ();
+
+    e_contact_set (contact, E_CONTACT_FULL_NAME, medium);
+    e_contact_set (contact, E_CONTACT_PHONE_OTHER, medium);
+    valent_conversation_page_add_participant (self, contact, medium);
+  }
+
+  if (self->contacts != NULL)
+    {
+      g_autoptr (GCancellable) cancellable = g_cancellable_new ();
+      ParticipantLookup *lookup = g_new0 (ParticipantLookup, 1);
+
+      lookup->page = g_object_ref (self);
+      lookup->medium = g_strdup (medium);
+      g_signal_connect_object (self,
+                               "destroy",
+                               G_CALLBACK (g_cancellable_cancel),
+                               cancellable,
+                               G_CONNECT_SWAPPED);
+      valent_contacts_adapter_reverse_lookup ((gpointer)self->contacts,
+                                              medium,
+                                              cancellable,
+                                              (GAsyncReadyCallback)participant_lookup_cb,
+                                              lookup);
+    }
+}
+
+static void
+valent_conversation_page_add_message_participants (ValentConversationPage *self,
+                                                 ValentMessage          *message)
+{
+  const char *sender;
+  const char * const *recipients;
+
+  if (message == NULL)
+    return;
+
+  sender = valent_message_get_sender (message);
+  if (sender != NULL && *sender != '\0')
+    valent_conversation_page_ensure_participant (self, sender);
+
+  recipients = valent_message_get_recipients (message);
+  if (recipients != NULL)
+    {
+      for (size_t i = 0; recipients[i] != NULL; i++)
+        valent_conversation_page_ensure_participant (self, recipients[i]);
+    }
+}
+
 static GtkWidget *
 valent_conversation_page_insert_message (ValentConversationPage *self,
                                          ValentMessage          *message,
@@ -170,6 +269,8 @@ valent_conversation_page_insert_message (ValentConversationPage *self,
 
   g_assert (VALENT_IS_CONVERSATION_PAGE (self));
   g_assert (VALENT_IS_MESSAGE (message));
+
+  valent_conversation_page_add_message_participants (self, message);
 
   row = g_object_new (VALENT_TYPE_CONVERSATION_ROW,
                       "message",     message,
@@ -592,6 +693,20 @@ valent_conversation_page_load (ValentConversationPage *self)
 
   if (self->thread != NULL)
     {
+      g_auto (GStrv) participants = NULL;
+      g_autoptr (ValentMessage) latest = NULL;
+
+      g_object_get (self->thread,
+                    "participants",   &participants,
+                    "latest-message", &latest,
+                    NULL);
+      if (participants != NULL)
+        {
+          for (size_t i = 0; participants[i] != NULL; i++)
+            valent_conversation_page_ensure_participant (self, participants[i]);
+        }
+      valent_conversation_page_add_message_participants (self, latest);
+
       g_signal_connect_object (self->thread,
                                "items-changed",
                                G_CALLBACK (on_thread_items_changed),
@@ -691,10 +806,13 @@ valent_conversation_page_send_message (ValentConversationPage *self)
   g_auto (GStrv) recipients = NULL;
   GHashTableIter iter;
   const char *recipient;
-  int64_t subscription_id;
+  int64_t subscription_id = -1;
   const char *text;
 
   g_assert (VALENT_IS_CONVERSATION_PAGE (self));
+
+  if (self->messages == NULL)
+    return;
 
   text = gtk_editable_get_text (GTK_EDITABLE (self->message_entry));
   if (self->attachments == NULL && (text == NULL || *text == '\0'))
@@ -706,8 +824,32 @@ valent_conversation_page_send_message (ValentConversationPage *self)
     g_strv_builder_add (builder, recipient);
   recipients = g_strv_builder_end (builder);
 
-  // FIXME: infer from last message?
-  subscription_id = -1;
+  if (recipients[0] == NULL && self->thread != NULL)
+    {
+      g_auto (GStrv) thread_participants = NULL;
+
+      g_object_get (self->thread, "participants", &thread_participants, NULL);
+      if (thread_participants != NULL && thread_participants[0] != NULL)
+        {
+          g_clear_pointer (&recipients, g_strfreev);
+          recipients = g_steal_pointer (&thread_participants);
+        }
+    }
+
+  if (recipients == NULL || recipients[0] == NULL)
+    {
+      gtk_widget_add_css_class (self->message_entry, "error");
+      return;
+    }
+
+  if (self->thread != NULL)
+    {
+      g_autoptr (ValentMessage) latest = NULL;
+
+      g_object_get (self->thread, "latest-message", &latest, NULL);
+      if (latest != NULL)
+        subscription_id = valent_message_get_subscription_id (latest);
+    }
 
   message = g_object_new (VALENT_TYPE_MESSAGE,
                           "iri",             NULL,
@@ -1386,21 +1528,23 @@ valent_conversation_page_add_participant (ValentConversationPage *conversation,
                                           EContact               *contact,
                                           const char             *medium)
 {
+  EContact *existing;
+  g_autoptr (GString) title = NULL;
   GHashTableIter iter;
   GtkWidget *child;
   size_t position = 0;
-  gboolean is_new = FALSE;
 
   g_return_if_fail (VALENT_IS_CONVERSATION_PAGE (conversation));
   g_return_if_fail (E_IS_CONTACT (contact));
   g_return_if_fail (medium != NULL && *medium != '\0');
 
-  // FIXME: use vmo:hasParticipant
-  is_new = g_hash_table_replace (conversation->participants,
-                                 g_strdup (medium),
-                                 g_object_ref (contact));
-  if (!is_new)
+  existing = g_hash_table_lookup (conversation->participants, medium);
+  if (existing == contact)
     return;
+
+  g_hash_table_replace (conversation->participants,
+                        g_strdup (medium),
+                        g_object_ref (contact));
 
   /* Clear the dialog
    */
@@ -1411,15 +1555,20 @@ valent_conversation_page_add_participant (ValentConversationPage *conversation,
       child = gtk_widget_get_first_child (conversation->participant_list);
     }
 
-  /* Update the dialog
+  /* Update the dialog and page title
    */
+  title = g_string_new (NULL);
   g_hash_table_iter_init (&iter, conversation->participants);
   while (g_hash_table_iter_next (&iter, (void **)&medium, (void **)&contact))
     {
-      const char *name = NULL;
+      const char *name = e_contact_get_const (contact, E_CONTACT_FULL_NAME);
 
-      name = e_contact_get_const (contact, E_CONTACT_FULL_NAME);
-      adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (conversation), name);
+      if (name != NULL && *name != '\0')
+        {
+          if (title->len > 0)
+            g_string_append (title, ", ");
+          g_string_append (title, name);
+        }
 
       child = g_object_new (VALENT_TYPE_CONTACT_ROW,
                             "contact",        contact,
@@ -1429,6 +1578,9 @@ valent_conversation_page_add_participant (ValentConversationPage *conversation,
                            child,
                            position++);
     }
+
+  if (title->len > 0)
+    adw_navigation_page_set_title (ADW_NAVIGATION_PAGE (conversation), title->str);
 }
 
 static void

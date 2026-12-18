@@ -63,10 +63,11 @@ attachment_request_free (gpointer data)
 }
 
 static void
-attachment_request_next_cb (GFile           *file,
-                            GAsyncResult    *result,
-                            ValentSmsDevice *self)
+attachment_request_next_cb (GFile        *file,
+                            GAsyncResult *result,
+                            gpointer      user_data)
 {
+  g_autoptr (ValentSmsDevice) self = VALENT_SMS_DEVICE (g_steal_pointer (&user_data));
   g_autoptr (GFileInfo) info = NULL;
   g_autoptr (GError) error = NULL;
 
@@ -114,7 +115,7 @@ attachment_request_next (ValentSmsDevice *self)
                                G_PRIORITY_DEFAULT,
                                self->cancellable,
                                (GAsyncReadyCallback) attachment_request_next_cb,
-                               self);
+                               g_object_ref (self));
     }
 }
 
@@ -154,10 +155,11 @@ update_attachment_cb (TrackerSparqlConnection *connection,
 }
 
 static void
-attachment_request_query_cb (GFile           *file,
-                             GAsyncResult    *result,
-                             ValentSmsDevice *self)
+attachment_request_query_cb (GFile        *file,
+                             GAsyncResult *result,
+                             gpointer      user_data)
 {
+  g_autoptr (ValentSmsDevice) self = VALENT_SMS_DEVICE (g_steal_pointer (&user_data));
   const char *iri = NULL;
   g_autofree char *uri = NULL;
   g_autoptr (TrackerResource) attachment = NULL;
@@ -208,10 +210,11 @@ attachment_request_query_cb (GFile           *file,
 }
 
 static void
-handle_attachment_file_cb (ValentTransfer  *transfer,
-                           GAsyncResult    *result,
-                           ValentSmsDevice *self)
+handle_attachment_file_cb (ValentTransfer *transfer,
+                           GAsyncResult   *result,
+                           gpointer        user_data)
 {
+  g_autoptr (ValentSmsDevice) self = VALENT_SMS_DEVICE (g_steal_pointer (&user_data));
   g_autoptr (GError) error = NULL;
 
   if (!valent_transfer_execute_finish (transfer, result, &error))
@@ -237,7 +240,7 @@ handle_attachment_file_cb (ValentTransfer  *transfer,
                                G_PRIORITY_DEFAULT,
                                self->cancellable,
                                (GAsyncReadyCallback)attachment_request_query_cb,
-                               self);
+                               g_object_ref (self));
     }
 
   if (!g_queue_is_empty (&self->attachment_requests))
@@ -705,98 +708,45 @@ valent_sms_device_request_conversations (ValentSmsDevice *self)
 /*
  * ValentMessagesAdapter
  */
-static JsonNode *
-valent_message_to_packet (ValentMessage  *message,
-                          GError        **error)
+typedef struct
 {
-  g_autoptr (JsonBuilder) builder = NULL;
-  const char * const *recipients = NULL;
-  GListModel *attachments = NULL;
-  unsigned int n_attachments = 0;;
-  int64_t sub_id = -1;
-  const char *text;
+  ValentMessage *message;
+  GListModel    *attachments;
+  JsonBuilder   *builder;
+  unsigned int   n_attachments;
+  unsigned int   index;
+  GCancellable  *cancellable;
+  GCancellable  *caller_cancellable;
+  GCancellable  *device_cancellable;
+  unsigned long  caller_cancelled_id;
+  unsigned long  device_cancelled_id;
+} SendMessageData;
 
-  g_return_val_if_fail (VALENT_IS_MESSAGE (message), FALSE);
-  g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+static void
+send_message_data_free (gpointer user_data)
+{
+  SendMessageData *data = user_data;
 
-  attachments = valent_message_get_attachments (message);
-  if (attachments != NULL)
-    n_attachments = g_list_model_get_n_items (attachments);
+  if (data->caller_cancellable != NULL && data->caller_cancelled_id > 0)
+    g_cancellable_disconnect (data->caller_cancellable, data->caller_cancelled_id);
 
-  recipients = valent_message_get_recipients (message);
-  if (recipients == NULL)
-    {
-      g_set_error_literal (error,
-                           G_IO_ERROR,
-                           G_IO_ERROR_FAILED,
-                           "message has no recipients");
-      return NULL;
-    }
+  if (data->device_cancellable != NULL && data->device_cancelled_id > 0)
+    g_cancellable_disconnect (data->device_cancellable, data->device_cancelled_id);
 
-  // Build the packet
-  valent_packet_init (&builder, "kdeconnect.sms.request");
+  g_clear_object (&data->message);
+  g_clear_object (&data->attachments);
+  g_clear_pointer (&data->builder, g_object_unref);
+  g_clear_object (&data->cancellable);
+  g_clear_object (&data->caller_cancellable);
+  g_clear_object (&data->device_cancellable);
+  g_free (data);
+}
 
-  json_builder_set_member_name (builder, "addresses");
-  json_builder_begin_array (builder);
-  for (size_t i = 0; recipients[i] != NULL; i++)
-    {
-      json_builder_begin_object (builder);
-      json_builder_set_member_name (builder, "address");
-      json_builder_add_string_value (builder, recipients[i]);
-      json_builder_end_object (builder);
-    }
-  json_builder_end_array (builder);
-
-  text = valent_message_get_text (message);
-  json_builder_set_member_name (builder, "messageBody");
-  json_builder_add_string_value (builder, text);
-
-  json_builder_set_member_name (builder, "attachments");
-  json_builder_begin_array (builder);
-  for (unsigned int i = 0; i < n_attachments; i++)
-    {
-      g_autoptr (ValentMessageAttachment) attachment = NULL;
-      GFile *file;
-      g_autofree char *basename = NULL;
-      g_autofree char *mimetype = NULL;
-      g_autofree unsigned char *data = NULL;
-      size_t len;
-      g_autofree char *encoded_file = NULL;
-      g_autoptr (GError) warn = NULL;
-
-      attachment = g_list_model_get_item (attachments, i);
-      file = valent_message_attachment_get_file (attachment);
-      basename = g_file_get_basename (file);
-
-      // FIXME: async
-      if (!g_file_load_contents (file, NULL, (char **)&data, &len, NULL, &warn))
-        {
-          g_debug ("Failed to load attachment \"%s\"", basename);
-          continue;
-        }
-
-      encoded_file = g_base64_encode (data, len);
-      mimetype = g_content_type_guess (basename, data, len, NULL /* uncertain */);
-
-      json_builder_begin_object (builder);
-      json_builder_set_member_name (builder, "fileName");
-      json_builder_add_string_value (builder, basename);
-      json_builder_set_member_name (builder, "mimeType");
-      json_builder_add_string_value (builder, mimetype);
-      json_builder_set_member_name (builder, "base64EncodedFile");
-      json_builder_add_string_value (builder, encoded_file);
-      json_builder_end_object (builder);
-    }
-  json_builder_end_array (builder);
-
-  sub_id = valent_message_get_subscription_id (message);
-  json_builder_set_member_name (builder, "subID");
-  json_builder_add_int_value (builder, sub_id);
-
-  json_builder_set_member_name (builder, "version");
-  json_builder_add_int_value (builder, 2);
-
-  return valent_packet_end (&builder);
+static void
+on_send_cancellable_cancelled (GCancellable *cancellable,
+                               GCancellable *target)
+{
+  g_cancellable_cancel (target);
 }
 
 static void
@@ -813,6 +763,99 @@ valent_sms_device_send_message_cb (ValentDevice *device,
     g_task_return_error (task, g_steal_pointer (&error));
 }
 
+static void   valent_sms_device_send_next_attachment (GTask *task);
+
+static void
+send_message_load_file_cb (GFile        *file,
+                           GAsyncResult *result,
+                           gpointer      user_data)
+{
+  g_autoptr (GTask) task = G_TASK (g_steal_pointer (&user_data));
+  SendMessageData *data = g_task_get_task_data (task);
+  g_autofree unsigned char *contents = NULL;
+  size_t len = 0;
+  g_autoptr (GError) error = NULL;
+
+  if (!g_file_load_contents_finish (file, result, (char **)&contents, &len, NULL, &error))
+    {
+      g_autofree char *basename = g_file_get_basename (file);
+
+      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        {
+          g_task_return_error (task, g_steal_pointer (&error));
+          return;
+        }
+
+      g_debug ("Failed to load attachment \"%s\": %s", basename, error->message);
+    }
+  else
+    {
+      g_autofree char *basename = g_file_get_basename (file);
+      g_autofree char *mimetype = g_content_type_guess (basename, contents, len, NULL);
+      g_autofree char *encoded_file = g_base64_encode (contents, len);
+
+      json_builder_begin_object (data->builder);
+      json_builder_set_member_name (data->builder, "fileName");
+      json_builder_add_string_value (data->builder, basename);
+      json_builder_set_member_name (data->builder, "mimeType");
+      json_builder_add_string_value (data->builder, mimetype);
+      json_builder_set_member_name (data->builder, "base64EncodedFile");
+      json_builder_add_string_value (data->builder, encoded_file);
+      json_builder_end_object (data->builder);
+    }
+
+  data->index++;
+  valent_sms_device_send_next_attachment (task);
+}
+
+static void
+valent_sms_device_send_next_attachment (GTask *task)
+{
+  ValentSmsDevice *self = g_task_get_source_object (task);
+  SendMessageData *data = g_task_get_task_data (task);
+
+  if (valent_object_in_destruction (VALENT_OBJECT (self)) || self->device == NULL)
+    {
+      g_task_return_new_error (task,
+                               G_IO_ERROR,
+                               G_IO_ERROR_CANCELLED,
+                               "SMS device destroyed");
+      return;
+    }
+
+  while (data->index < data->n_attachments)
+    {
+      g_autoptr (ValentMessageAttachment) attachment = NULL;
+      GFile *file;
+
+      attachment = g_list_model_get_item (data->attachments, data->index);
+      file = valent_message_attachment_get_file (attachment);
+      if (file == NULL)
+        {
+          data->index++;
+          continue;
+        }
+
+      g_file_load_contents_async (file,
+                                  data->cancellable,
+                                  (GAsyncReadyCallback)send_message_load_file_cb,
+                                  g_object_ref (task));
+      return;
+    }
+
+  json_builder_end_array (data->builder);
+
+  {
+    g_autoptr (JsonNode) packet = valent_packet_end (&data->builder);
+
+    valent_device_send_packet (self->device,
+                               packet,
+                               data->cancellable,
+                               (GAsyncReadyCallback)valent_sms_device_send_message_cb,
+                               g_object_ref (task));
+  }
+}
+
 static void
 valent_sms_device_send_message (ValentMessagesAdapter *adapter,
                                 ValentMessage         *message,
@@ -822,31 +865,88 @@ valent_sms_device_send_message (ValentMessagesAdapter *adapter,
 {
   ValentSmsDevice *self = VALENT_SMS_DEVICE (adapter);
   g_autoptr (GTask) task = NULL;
-  g_autoptr (JsonNode) packet = NULL;
-  GError *error = NULL;
+  const char * const *recipients = NULL;
+  const char *text = NULL;
+  int64_t sub_id = -1;
+  SendMessageData *data;
 
   g_assert (VALENT_IS_SMS_DEVICE (self));
   g_assert (VALENT_IS_MESSAGE (message));
   g_assert (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
 
-  packet = valent_message_to_packet (message, &error);
-  if (packet == NULL)
+  recipients = valent_message_get_recipients (message);
+  if (recipients == NULL || recipients[0] == NULL)
     {
-      g_task_report_error (adapter, callback, user_data,
-                           valent_messages_adapter_send_message,
-                           g_steal_pointer (&error));
+      g_task_report_new_error (adapter, callback, user_data,
+                               valent_messages_adapter_send_message,
+                               G_IO_ERROR,
+                               G_IO_ERROR_FAILED,
+                               "message has no recipients");
       return;
     }
 
-  task = g_task_new (adapter, cancellable, callback, user_data);
-  g_task_set_source_tag (task, valent_sms_device_send_message);
-  g_task_set_task_data (task, g_object_ref (message), g_object_unref);
+  data = g_new0 (SendMessageData, 1);
+  data->message = g_object_ref (message);
+  data->attachments = valent_message_get_attachments (message);
+  if (data->attachments != NULL)
+    {
+      g_object_ref (data->attachments);
+      data->n_attachments = g_list_model_get_n_items (data->attachments);
+    }
 
-  valent_device_send_packet (self->device,
-                             packet,
-                             cancellable, // TODO: chained cancellable
-                             (GAsyncReadyCallback)valent_sms_device_send_message_cb,
-                             g_object_ref (task));
+  data->cancellable = g_cancellable_new ();
+  if (cancellable != NULL)
+    {
+      data->caller_cancellable = g_object_ref (cancellable);
+      data->caller_cancelled_id =
+        g_cancellable_connect (cancellable,
+                               G_CALLBACK (on_send_cancellable_cancelled),
+                               data->cancellable,
+                               NULL);
+    }
+
+  if (self->cancellable != NULL)
+    {
+      data->device_cancellable = g_object_ref (self->cancellable);
+      data->device_cancelled_id =
+        g_cancellable_connect (self->cancellable,
+                               G_CALLBACK (on_send_cancellable_cancelled),
+                               data->cancellable,
+                               NULL);
+    }
+
+  valent_packet_init (&data->builder, "kdeconnect.sms.request");
+
+  json_builder_set_member_name (data->builder, "addresses");
+  json_builder_begin_array (data->builder);
+  for (size_t i = 0; recipients[i] != NULL; i++)
+    {
+      json_builder_begin_object (data->builder);
+      json_builder_set_member_name (data->builder, "address");
+      json_builder_add_string_value (data->builder, recipients[i]);
+      json_builder_end_object (data->builder);
+    }
+  json_builder_end_array (data->builder);
+
+  text = valent_message_get_text (message);
+  json_builder_set_member_name (data->builder, "messageBody");
+  json_builder_add_string_value (data->builder, text != NULL ? text : "");
+
+  sub_id = valent_message_get_subscription_id (message);
+  json_builder_set_member_name (data->builder, "subID");
+  json_builder_add_int_value (data->builder, sub_id);
+
+  json_builder_set_member_name (data->builder, "version");
+  json_builder_add_int_value (data->builder, 2);
+
+  json_builder_set_member_name (data->builder, "attachments");
+  json_builder_begin_array (data->builder);
+
+  task = g_task_new (adapter, data->cancellable, callback, user_data);
+  g_task_set_source_tag (task, valent_sms_device_send_message);
+  g_task_set_task_data (task, data, send_message_data_free);
+
+  valent_sms_device_send_next_attachment (task);
 }
 
 static void
@@ -895,6 +995,23 @@ valent_sms_device_constructed (GObject *object)
 }
 
 static void
+valent_sms_device_destroy (ValentObject *object)
+{
+  ValentSmsDevice *self = VALENT_SMS_DEVICE (object);
+
+  if (self->device != NULL)
+    {
+      g_signal_handlers_disconnect_by_data (self->device, self);
+      self->device = NULL;
+    }
+
+  g_cancellable_cancel (self->cancellable);
+  g_clear_object (&self->cancellable);
+
+  VALENT_OBJECT_CLASS (valent_sms_device_parent_class)->destroy (object);
+}
+
+static void
 valent_sms_device_finalize (GObject *object)
 {
   ValentSmsDevice *self = VALENT_SMS_DEVICE (object);
@@ -912,10 +1029,13 @@ static void
 valent_sms_device_class_init (ValentSmsDeviceClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
+  ValentObjectClass *vobject_class = VALENT_OBJECT_CLASS (klass);
   ValentMessagesAdapterClass *adapter_class = VALENT_MESSAGES_ADAPTER_CLASS (klass);
 
   object_class->constructed = valent_sms_device_constructed;
   object_class->finalize = valent_sms_device_finalize;
+
+  vobject_class->destroy = valent_sms_device_destroy;
 
   adapter_class->send_message = valent_sms_device_send_message;
 }
@@ -1294,6 +1414,6 @@ valent_sms_device_handle_attachment_file (ValentSmsDevice *self,
   valent_transfer_execute (transfer,
                            self->cancellable,
                            (GAsyncReadyCallback) handle_attachment_file_cb,
-                           self);
+                           g_object_ref (self));
 }
 

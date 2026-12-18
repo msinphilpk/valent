@@ -73,6 +73,32 @@ typedef enum
 
 static GParamSpec *properties[PROP_CONNECTION + 1] = { NULL, };
 
+static char **
+valent_messages_split_csv_unique (const char *csv)
+{
+  g_auto (GStrv) raw = NULL;
+  g_autoptr (GStrvBuilder) builder = NULL;
+  g_autoptr (GHashTable) seen = NULL;
+
+  if (csv == NULL || *csv == '\0')
+    return NULL;
+
+  raw = g_strsplit (csv, ",", -1);
+  builder = g_strv_builder_new ();
+  seen = g_hash_table_new (g_str_hash, g_str_equal);
+
+  for (size_t i = 0; raw[i] != NULL; i++)
+    {
+      if (*raw[i] == '\0')
+        continue;
+
+      if (g_hash_table_add (seen, raw[i]))
+        g_strv_builder_add (builder, raw[i]);
+    }
+
+  return g_strv_builder_end (builder);
+}
+
 static inline void
 _valent_object_deref (gpointer data)
 {
@@ -342,7 +368,7 @@ valent_message_from_sparql_cursor (TrackerSparqlCursor *cursor,
 
       recipients = tracker_sparql_cursor_get_string (cursor, CURSOR_MESSAGE_RECIPIENTS, NULL);
       if (recipients != NULL)
-        recipientv = g_strsplit (recipients, ",", -1);
+        recipientv = valent_messages_split_csv_unique (recipients);
 
       if (tracker_sparql_cursor_is_bound (cursor, CURSOR_MESSAGE_SENDER))
         sender = tracker_sparql_cursor_get_string (cursor, CURSOR_MESSAGE_SENDER, NULL);
@@ -460,7 +486,7 @@ valent_message_thread_from_sparql_cursor (ValentMessagesAdapter *self,
 
       recipients = tracker_sparql_cursor_get_string (cursor, CURSOR_MESSAGE_RECIPIENTS, NULL);
       if (recipients != NULL)
-        recipientv = g_strsplit (recipients, ",", -1);
+        recipientv = valent_messages_split_csv_unique (recipients);
 
       if (tracker_sparql_cursor_is_bound (cursor, CURSOR_MESSAGE_SENDER))
         sender = tracker_sparql_cursor_get_string (cursor, CURSOR_MESSAGE_SENDER, NULL);
@@ -495,7 +521,7 @@ valent_message_thread_from_sparql_cursor (ValentMessagesAdapter *self,
 
   participants = tracker_sparql_cursor_get_string (cursor, CURSOR_MESSAGE_THREAD_PARTICIPANTS, NULL);
   if (participants != NULL)
-    participantv = g_strsplit (participants, ",", -1);
+    participantv = valent_messages_split_csv_unique (participants);
 
   return g_object_new (VALENT_TYPE_MESSAGE_THREAD,
                        "connection",     tracker_sparql_cursor_get_connection (cursor),

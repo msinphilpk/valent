@@ -30,7 +30,7 @@ WHERE {
   FILTER(?date = ?latestDate)
   ?communicationChannel rdf:type vmo:CommunicationChannel .
   OPTIONAL {
-    ?communicationChannel vmo:hasParticipant ?participant
+    ?communicationChannel vmo:hasParticipant/(nco:phoneNumber|nco:emailAddress) ?participant
   }
 
   ?message rdf:type vmo:PhoneMessage ;
