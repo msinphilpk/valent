@@ -6,9 +6,9 @@ SPDX-FileCopyrightText: No rights reserved
 # Security Review: LAN Handshake, Pairing, and Share
 
 Summary of the Phase 2 security audit covering the code on `main` (sessions
-8–10, reviewed again on `c97a9831`). This records what the current code
-enforces, the fuzzing and sandbox controls in place, and residual risks to
-keep in mind before `1.0.0`.
+8–10, reviewed on `c97a9831`, with follow-up fixes landed in `49d22ae7`). This
+records what the current code enforces, the fuzzing and sandbox controls in
+place, and residual risks to keep in mind before `1.0.0`.
 
 ## Scope
 

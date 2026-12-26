@@ -49,7 +49,8 @@ commits since 2026-03-15).
     version-bump sequence, string freeze and translation checklist, stable
     Flatpak/Flathub submission prep, distro packaging dependencies and
     upstream conflict requirement, and pre-RC `abidiff` check.
-  * Pushed `49d22ae7`, `50f568d8`, `7ff6795a`, and `8f61f163` to `origin/main`.
+  * Pushed `49d22ae7`, `50f568d8`, `7ff6795a`, `8f61f163`, and `a4bb7cbd` to
+    `origin/main`. Project parked here pending Phase 1 live DE QA.
 
 ### 2026-12-18 (session 11)
 
@@ -331,31 +332,37 @@ the CI retried it once and reported it (fixed and removed in session 2).
 ### Next session, in order
 
 Phase 0, Phase 1 code items (`#624`/`#1087`, wlroots remote input, `#431`,
-`#983`, `#652`, non-GNOME autostart), Phase 2 (Security and protocol hardening),
-and Phase 3 (Feature completeness and UX, except optional `#993`) are implemented
-and tested. Next up:
+`#983`, `#652`, non-GNOME autostart), Phase 2 (Security and protocol hardening
+and written review follow-ups), Phase 3 (Feature completeness and UX, except
+optional `#993`), and Phase 4 docs/policy prep (`user-guide.md`,
+`release-checklist.md`, `CONTRIBUTING.md` ABI policy, `CHANGELOG.md`,
+`README.md`) are complete and pushed. Next up when resuming:
 
-1. **Start Phase 4 (Release engineering):** version scheme (`1.0.0.beta.1`),
-   `libvalent-1` API/ABI policy, string freeze, Flathub submission, distro
-   packaging, and user docs.
-2. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
+1. **Finish Phase 1 live QA:** work through the per-DE manual QA matrix in
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
-   Flatpak MPRIS album art, and autostart across target DEs).
+   Flatpak MPRIS album art, and autostart across target DEs). This is the only
+   remaining gate before tagging `1.0.0.beta.1`.
+2. **Execute Phase 4 release steps:** follow
+   [doc/release-checklist.md](doc/release-checklist.md) for the
+   `1.0.0.beta.1` version/metainfo bump, string freeze, local `abidiff` CI
+   stage, Flathub submission, and distro packaging (and verify zero open
+   `security`-labelled GitHub issues before `1.0.0.rc.1`).
 
-Open decisions: a distinct icon, and the version scheme for the first fork
-release (see Phase 4). `libvalent-1` stays public and ABI-stable at `1.0`
+Open decisions: a distinct app icon, and when to cut `1.0.0.beta.1` once
+Phase 1 QA passes. `libvalent-1` stays public and ABI-stable at `1.0.0`
 (decided 2026-12-26; see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Where the project stands
 
 | Area | State |
 | --- | --- |
-| Build | Builds cleanly with `-Werror` (511/511 targets) in the upstream CI image. |
+| Build & CI | Builds cleanly with `-Werror` (546 targets with tests enabled). Local CI passes `lint`, `build`, `test` (73/73), `asan` (with `-Dfuzz_tests=true` + UBSan), `analyzer`, and `cppcheck`; `tsan` reports 0 race warnings (28/73 passed, 45 hit container `personality(ADDR_NO_RANDOMIZE)` denials). |
 | Tests | 73 suites. 52 pass headless. 21 need a display (all the GTK/`gnome` plugin tests, plus the `gtk`, `fdo` and `notification` suites) and fail without Xvfb. |
-| Code debt | 66 `TODO`/`FIXME`/`HACK` markers, concentrated in `gnome` (16), `lan` (9) and `notification` (7). |
-| Upstream issues | 74 open. `1.0.0.beta` milestone has 3 open (#576, #463, #418). |
-| DE independence | In progress. Background clipboard sync (`ext-data-control-v1` / `zwlr-data-control-v1`), wlroots remote input (`zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1`), and the StatusNotifierItem tray icon (`statusnotifier` plugin) are implemented and verified with mock tests; live DE/compositor QA remains. |
+| Code debt | 51 `TODO`/`FIXME`/`HACK` markers in `src/`, concentrated in `plugins/gnome` (17), `libvalent/core` (12) and `libvalent/device` (4). |
+| Upstream issues | 74 open at baseline (`#576`, `#463`, and `#418` from the `1.0.0.beta` milestone are implemented in this fork). |
+| DE independence | Code complete. Background clipboard sync (`ext-data-control-v1` / `zwlr-data-control-v1`), wlroots remote input (`zwp_virtual_keyboard_v1` / `zwlr_virtual_pointer_v1`), StatusNotifierItem tray icon (`statusnotifier` plugin), `fdo` notifications hardening, MPRIS Flatpak album art, and non-GNOME autostart are implemented and tested; live DE/compositor QA remains. |
 | Sandbox | Flatpak drops `--socket=session-bus`, `org.freedesktop.DBus`, and `org.freedesktop.Flatpak` in favour of explicit `--talk-name`s, with documented opt-in overrides for host Run Command and `BecomeMonitor` notification mirroring. |
+| Security | Phase 2 hardening and written review ([doc/security-review.md](doc/security-review.md)) complete, including fail-closed certificate pinning, `http`/`https` incoming URL allowlist, and device-name separator sanitization. |
 | Identity | Renamed to `valent-ms` / `io.github.msinphilpk.ValentMS` (see below). |
 
 ## Fork identity (decided 2026-12-02)
@@ -376,15 +383,15 @@ upstream contributions.
   certificate or pairings. Users pair their devices again.
 * **Side by side:** the Flatpaks are fully separate. Native packages still
   conflict with upstream on the shared library and developer files
-  (`libvalent-1.so`, `Valent-1` typelib/GIR, headers, pkg-config, VAPI).
-  Packages should declare a conflict, or a later change can install
-  `libvalent` privately.
-* **Done:** bug, homepage and security links (GitHub private vulnerability
-  reporting), README, CONTRIBUTING, metainfo, plugin metadata, Flatpak
-  manifests.
-* **Still to do:** a Flatpak repo and signing key, enabling private
-  vulnerability reporting in the GitHub repo settings, and possibly a
-  distinct icon (the fork still uses Valent's artwork).
+  (`libvalent-1.so`, `Valent-1` typelib/GIR, headers, pkg-config, VAPI) and
+  should declare a conflict with upstream `valent` (decided 2026-12-26; see
+  [CONTRIBUTING.md](CONTRIBUTING.md)).
+* **Done:** bug, homepage and security links (private vulnerability reporting
+  enabled on GitHub), README, CONTRIBUTING (with `libvalent-1` ABI policy),
+  metainfo, plugin metadata, Flatpak manifests, user guide, security review,
+  and release checklist.
+* **Still to do:** a Flatpak repo and signing key (or Flathub submission),
+  and possibly a distinct icon (the fork still uses Valent's artwork).
 * **Upstream fixes:** keep merging from `andyholmes/valent`, and offer
   general bug fixes back upstream where that's useful.
 
@@ -566,11 +573,14 @@ capability it doesn't implement.
       conflict with upstream `valent`) — documented in
       [CONTRIBUTING.md](CONTRIBUTING.md). Local `abidiff` CI stage still to
       wire before `1.0.0.rc.1`.
-- [ ] String freeze for translators (Weblate) two weeks before RC.
+- [ ] String freeze for translators (Weblate) two weeks before RC (steps in
+      [doc/release-checklist.md](doc/release-checklist.md)).
 - [ ] A stable Flatpak channel alongside nightly, then a Flathub submission
-      (depends on the Phase 2 permission work).
+      (Phase 2 permission work done; checklist in
+      [doc/release-checklist.md](doc/release-checklist.md)).
 - [ ] Distro packaging: Fedora (COPR, then official), Arch (AUR → extra),
-      Debian/Ubuntu, nixpkgs (already packaged by the community).
+      Debian/Ubuntu, nixpkgs (already packaged by the community; dependencies
+      and conflict notes in [doc/release-checklist.md](doc/release-checklist.md)).
 - [x] User documentation: setup per DE, firewall ports (1714–1764 TCP/UDP),
       and troubleshooting discovery (#1089-style reports) — see
       [doc/user-guide.md](doc/user-guide.md).

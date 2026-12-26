@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Suspend inhibition during active file transfers (`logind` and `libportal`)
   and user-visible plugin error notifications/toasts
 - Written security review (`doc/security-review.md`), user guide and
-  troubleshooting docs (`doc/user-guide.md`), and Phase 1 manual QA guide
-  (`doc/manual-qa.md`)
+  troubleshooting docs (`doc/user-guide.md`), Phase 1 manual QA guide
+  (`doc/manual-qa.md`), release/packaging checklist (`doc/release-checklist.md`),
+  and `libvalent-1` public/ABI-stable `1.0.0` policy (`CONTRIBUTING.md`)
 
 ### Changed
 
