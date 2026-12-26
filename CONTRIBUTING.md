@@ -84,6 +84,22 @@ Private functions and classes should also be documented following the same
 rules, whenever it makes sense.
 
 
+### API/ABI Policy
+
+`libvalent-1` stays public and ABI-stable starting with `1.0.0`, keeping the
+upstream `Valent-1` GIR namespace, headers, pkg-config file, VAPI, and C symbol
+names so plugins remain compatible with upstream Valent:
+
+* New public symbols are annotated with `VALENT_AVAILABLE_IN_1_x` version
+  macros (defined in `valent-version.h.in`) and checked against `abidiff`
+  before release.
+* Breaking ABI/API changes require bumping the API version and shared-library
+  version (no breaks within `libvalent-1`).
+* Flatpak builds are isolated under `io.github.msinphilpk.ValentMS`; native
+  distro packages should declare a conflict with upstream `valent` because both
+  install `libvalent-1`.
+
+
 ### Testing
 
 valent-ms has a thorough test suite that includes sanitizers, static analysis

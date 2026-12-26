@@ -34,6 +34,17 @@ commits since 2026-03-15).
     changes since `1.0.0.alpha.49`.
   * Linked the user guide, security review, and manual QA guide from
     [README.md](README.md) and updated its Status section.
+  * Decided `libvalent-1` stays public and ABI-stable at `1.0.0` (matching
+    upstream `Valent-1` plugins; native packages declare a conflict with
+    upstream `valent`) and documented the policy in
+    [CONTRIBUTING.md](CONTRIBUTING.md).
+  * Fixed the stale suppression line number in
+    `tests/extra/cppcheck.supp` (`valent-global.c:35` -> `:36`). Verified
+    local CI after the security fixes: `lint`, `build`, `test` (73/73),
+    `asan` (with `-Dfuzz_tests=true` + UBSan), `analyzer`, and `cppcheck`
+    all pass. `tsan` reported 0 ThreadSanitizer race warnings (28/73 passed;
+    45 failed in the container because Podman's default system-call filter
+    denies `personality(ADDR_NO_RANDOMIZE)`).
 
 ### 2026-12-18 (session 11)
 
@@ -326,9 +337,9 @@ and tested. Next up:
    [doc/manual-qa.md](doc/manual-qa.md) (including live KDE Plasma for `#983`,
    Flatpak MPRIS album art, and autostart across target DEs).
 
-Open decisions: whether to install `libvalent` privately (so native
-packages don't conflict with upstream), a distinct icon, and the version
-scheme for the first fork release (see Phase 4).
+Open decisions: a distinct icon, and the version scheme for the first fork
+release (see Phase 4). `libvalent-1` stays public and ABI-stable at `1.0`
+(decided 2026-12-26; see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Where the project stands
 
@@ -545,9 +556,11 @@ capability it doesn't implement.
 - [ ] Version scheme: move from `1.0.0.alpha.N` to `1.0.0.beta.1` →
       `1.0.0.rc.1` → `1.0.0`, and keep `meson.build`, `CHANGELOG.md` and the
       metainfo `<releases>` in step (the metainfo currently stops at alpha.49).
-- [ ] API/ABI policy for `libvalent-1`: either declare it stable at 1.0 (and
-      make `abidiff` blocking) or mark it private/unstable and stop installing
-      headers by default.
+- [x] API/ABI policy for `libvalent-1`: public and ABI-stable at `1.0.0`
+      (matching upstream `Valent-1` plugins; native packages declare a
+      conflict with upstream `valent`) — documented in
+      [CONTRIBUTING.md](CONTRIBUTING.md). Local `abidiff` CI stage still to
+      wire before `1.0.0.rc.1`.
 - [ ] String freeze for translators (Weblate) two weeks before RC.
 - [ ] A stable Flatpak channel alongside nightly, then a Flathub submission
       (depends on the Phase 2 permission work).
