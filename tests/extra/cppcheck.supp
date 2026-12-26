@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: No rights reserved
 
 # src/libvalent/core/
-preprocessorErrorDirective:src/libvalent/core/valent-global.c:35
+preprocessorErrorDirective:src/libvalent/core/valent-global.c:36
 
 # src/libvalent/notifications/
 leakNoVarFunctionCall:src/libvalent/notifications/valent-notification.c:85
