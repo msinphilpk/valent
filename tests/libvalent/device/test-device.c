@@ -362,6 +362,14 @@ test_device_pairing_rate_limit (DeviceFixture *fixture,
   g_assert_cmpuint (valent_device_get_state (fixture->device) & VALENT_DEVICE_STATE_PAIR_INCOMING, ==, 0);
 }
 
+static JsonNode *
+deep_copy_packet (JsonNode *packet)
+{
+  g_autofree char *json = json_to_string (packet, FALSE);
+
+  return json_from_string (json, NULL);
+}
+
 static void
 test_device_certificate_pinning (DeviceFixture *fixture,
                                  gconstpointer  user_data)
@@ -371,8 +379,20 @@ test_device_certificate_pinning (DeviceFixture *fixture,
                                                "identity");
   JsonNode *peer_identity = json_object_get_member (json_node_get_object (fixture->packets),
                                                     "peer-identity");
+  g_autoptr (JsonNode) fail_identity = deep_copy_packet (identity);
+  g_autoptr (JsonNode) fail_peer_identity = deep_copy_packet (peer_identity);
   g_autoptr (ValentChannel) forged_channel = NULL;
   g_autoptr (ValentChannel) forged_endpoint = NULL;
+  g_autoptr (ValentChannel) retry_channel = NULL;
+  g_autoptr (ValentChannel) retry_endpoint = NULL;
+  g_autoptr (ValentDevice) fail_device = NULL;
+  DeviceFixture fail_fixture = { 0, };
+  ValentContext *context = NULL;
+  ValentContext *fail_context = NULL;
+  g_autoptr (GFile) certificate_file = NULL;
+  g_autoptr (GFile) fail_certificate_file = NULL;
+  g_autoptr (JsonNode) pair_accept = NULL;
+  g_autoptr (GError) io_error = NULL;
   const GError *error = NULL;
 
   valent_device_add_channel (fixture->device, fixture->channel);
@@ -397,13 +417,67 @@ test_device_certificate_pinning (DeviceFixture *fixture,
   error = valent_device_get_error (fixture->device);
   g_assert_nonnull (error);
   g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+  valent_channel_close (forged_endpoint, NULL, NULL);
+
+  /* A missing pinned certificate on a paired device must fail closed */
+  context = valent_device_get_context (fixture->device);
+  certificate_file = valent_context_get_config_file (context, "certificate.pem");
+  g_assert_true (g_file_delete (certificate_file, NULL, &io_error));
+  g_assert_no_error (io_error);
+
+  valent_test_channel_pair (identity,
+                            peer_identity,
+                            &retry_channel,
+                            &retry_endpoint);
+  g_test_expect_message ("valent-device",
+                         G_LOG_LEVEL_WARNING,
+                         "*failed verification (G_TLS_CERTIFICATE_UNKNOWN_CA)*");
+  valent_device_add_channel (fixture->device, retry_channel);
+  g_test_assert_expected_messages ();
+  g_assert_false (valent_device_get_connected (fixture->device));
+  error = valent_device_get_error (fixture->device);
+  g_assert_nonnull (error);
+  g_assert_error (error, G_TLS_ERROR, G_TLS_ERROR_BAD_CERTIFICATE);
+  valent_channel_close (retry_endpoint, NULL, NULL);
 
   /* Unpairing clears the pinned certificate and error state */
   g_action_group_activate_action (actions, "unpair", NULL);
   g_assert_false (valent_device_get_paired (fixture->device));
   g_assert_null (valent_device_get_error (fixture->device));
 
-  valent_channel_close (forged_endpoint, NULL, NULL);
+  /* Failure to persist certificate.pem while pairing must fail closed */
+  valent_test_channel_pair (fail_identity,
+                            fail_peer_identity,
+                            &fail_fixture.channel,
+                            &fail_fixture.endpoint);
+  fail_device = valent_device_new_full (NULL, fail_peer_identity);
+  fail_fixture.device = fail_device;
+  valent_device_add_channel (fail_device, fail_fixture.channel);
+
+  fail_context = valent_device_get_context (fail_device);
+  fail_certificate_file = valent_context_get_config_file (fail_context, "certificate.pem");
+  g_assert_true (g_file_make_directory_with_parents (fail_certificate_file, NULL, &io_error));
+  g_assert_no_error (io_error);
+
+  g_action_group_activate_action (G_ACTION_GROUP (fail_device), "pair", NULL);
+  endpoint_expect_packet_pair (&fail_fixture, TRUE);
+
+  pair_accept = create_pair_packet (TRUE, FALSE);
+  g_test_expect_message ("valent-device",
+                         G_LOG_LEVEL_WARNING,
+                         "*failed to write*");
+  endpoint_send_packet (&fail_fixture, pair_accept);
+  g_test_assert_expected_messages ();
+  endpoint_expect_packet_pair (&fail_fixture, FALSE);
+
+  g_assert_false (valent_device_get_paired (fail_device));
+  g_assert_nonnull (valent_device_get_error (fail_device));
+  g_file_delete (fail_certificate_file, NULL, NULL);
+  valent_channel_close (fail_fixture.endpoint, NULL, NULL);
+  v_await_finalize_object (fail_fixture.endpoint);
+  valent_object_destroy (VALENT_OBJECT (fail_device));
+  g_clear_object (&fail_device);
+  v_await_finalize_object (fail_fixture.channel);
 }
 
 static void
@@ -805,6 +879,39 @@ test_device_validate_id (void)
 }
 
 static void
+test_device_sanitize_name (DeviceFixture *fixture,
+                           gconstpointer  user_data)
+{
+  JsonNode *peer_identity = json_object_get_member (json_node_get_object (fixture->packets),
+                                                    "peer-identity");
+  g_autoptr (JsonNode) slash_identity = deep_copy_packet (peer_identity);
+  g_autoptr (JsonNode) only_slashes_identity = deep_copy_packet (peer_identity);
+  g_autoptr (ValentDevice) device = NULL;
+  const char *device_id = NULL;
+
+  valent_packet_get_string (peer_identity, "deviceId", &device_id);
+
+  json_object_set_string_member (valent_packet_get_body (slash_identity),
+                                 "deviceName",
+                                 "Work/Phone\\1");
+  device = valent_device_new_full (NULL, slash_identity);
+  g_assert_cmpstr (valent_device_get_name (device), ==, "WorkPhone1");
+  valent_object_destroy (VALENT_OBJECT (device));
+  g_clear_object (&device);
+
+  json_object_set_string_member (valent_packet_get_body (only_slashes_identity),
+                                 "deviceName",
+                                 "//\\\\");
+  g_test_expect_message ("valent-device",
+                         G_LOG_LEVEL_WARNING,
+                         "*could not be sanitized*");
+  device = valent_device_new_full (NULL, only_slashes_identity);
+  g_test_assert_expected_messages ();
+  g_assert_cmpstr (valent_device_get_name (device), ==, device_id);
+  valent_object_destroy (VALENT_OBJECT (device));
+}
+
+static void
 test_device_validate_name (void)
 {
   /* See: https://invent.kde.org/network/kdeconnect-android/-/blob/master/tests/org/kde/kdeconnect/DeviceTest.kt
@@ -1012,6 +1119,12 @@ main (int   argc,
 
   g_test_add_func ("/libvalent/device/device-validate-id",
                    test_device_validate_id);
+
+  g_test_add ("/libvalent/device/device-sanitize-name",
+              DeviceFixture, NULL,
+              device_fixture_set_up,
+              test_device_sanitize_name,
+              device_fixture_tear_down);
 
   g_test_add_func ("/libvalent/device/device-validate-name",
                    test_device_validate_name);

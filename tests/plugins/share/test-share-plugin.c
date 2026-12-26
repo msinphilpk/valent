@@ -162,7 +162,33 @@ test_share_plugin_security (ValentTestFixture *fixture,
   rejected_dest = valent_get_user_file (downloads_path, "image.png", FALSE);
   g_assert_false (g_file_query_exists (rejected_dest, NULL));
 
+  VALENT_TEST_CHECK ("Plugin rejects unsupported incoming URL schemes");
+  {
+    static const char * const blocked_urls[] = {
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "mailto:test@example.com",
+      "tel:5551234",
+      "ftp://example.com/file",
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS (blocked_urls); i++)
+      {
+        g_autoptr (JsonBuilder) builder = NULL;
+        g_autoptr (JsonNode) blocked_packet = NULL;
+
+        valent_packet_init (&builder, "kdeconnect.share.request");
+        json_builder_set_member_name (builder, "url");
+        json_builder_add_string_value (builder, blocked_urls[i]);
+        blocked_packet = valent_packet_end (&builder);
+        valent_test_fixture_handle_packet (fixture, blocked_packet);
+      }
+    valent_test_await_pending ();
+  }
+
   VALENT_TEST_CHECK ("Plugin sanitizes path-traversal filenames");
+  packet = valent_test_fixture_lookup_packet (fixture, "share-file-legacy");
   traversal_packet = json_node_copy (packet);
   json_object_set_string_member (valent_packet_get_body (traversal_packet),
                                  "filename",

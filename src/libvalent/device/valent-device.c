@@ -664,7 +664,7 @@ valent_device_send_pair (ValentDevice *device,
                                g_object_ref (device));
 }
 
-static void
+static gboolean
 valent_device_set_paired (ValentDevice *self,
                           gboolean      paired)
 {
@@ -676,7 +676,7 @@ valent_device_set_paired (ValentDevice *self,
   if (self->paired == paired)
     {
       valent_device_cancel_pair (self);
-      return;
+      return TRUE;
     }
 
   /* Store the certificate in the configuration directory if paired,
@@ -689,31 +689,53 @@ valent_device_set_paired (ValentDevice *self,
       g_autoptr (GTlsCertificate) certificate = NULL;
       g_autofree char *certificate_pem = NULL;
 
-      if (self->channel != NULL)
+      if (self->channel == NULL)
         {
-          g_object_get (self->channel,
-                        "peer-certificate", &certificate,
-                        NULL);
-          g_object_get (certificate,
-                        "certificate-pem", &certificate_pem,
-                        NULL);
-          g_file_replace_contents (certificate_file,
-                                   certificate_pem,
-                                   strlen (certificate_pem),
-                                   NULL,  /* etag */
-                                   FALSE, /* make_backup */
-                                   (G_FILE_CREATE_PRIVATE |
-                                    G_FILE_CREATE_REPLACE_DESTINATION),
-                                   NULL,  /* etag (out) */
-                                   NULL,
-                                   &error);
-          if (error != NULL)
-            {
-              g_warning ("%s(): failed to write \"%s\": %s",
-                         G_STRFUNC,
-                         g_file_peek_path (certificate_file),
-                         error->message);
-            }
+          g_warning ("%s(): cannot pair \"%s\" without an active channel",
+                     G_STRFUNC,
+                     self->id);
+          valent_device_reset_pair (self);
+          g_object_notify_by_pspec (G_OBJECT (self), properties [PROP_STATE]);
+          return FALSE;
+        }
+
+      g_object_get (self->channel,
+                    "peer-certificate", &certificate,
+                    NULL);
+      if (certificate != NULL)
+        g_object_get (certificate,
+                      "certificate-pem", &certificate_pem,
+                      NULL);
+
+      if (certificate_pem == NULL || *certificate_pem == '\0')
+        {
+          g_warning ("%s(): cannot pair \"%s\" without a peer certificate",
+                     G_STRFUNC,
+                     self->id);
+          valent_device_reset_pair (self);
+          g_object_notify_by_pspec (G_OBJECT (self), properties [PROP_STATE]);
+          return FALSE;
+        }
+
+      if (!g_file_replace_contents (certificate_file,
+                                    certificate_pem,
+                                    strlen (certificate_pem),
+                                    NULL,  /* etag */
+                                    FALSE, /* make_backup */
+                                    (G_FILE_CREATE_PRIVATE |
+                                     G_FILE_CREATE_REPLACE_DESTINATION),
+                                    NULL,  /* etag (out) */
+                                    NULL,
+                                    &error))
+        {
+          g_warning ("%s(): failed to write \"%s\": %s",
+                     G_STRFUNC,
+                     g_file_peek_path (certificate_file),
+                     error->message);
+          valent_device_reset_pair (self);
+          valent_device_set_error (self, error);
+          g_object_notify_by_pspec (G_OBJECT (self), properties [PROP_STATE]);
+          return FALSE;
         }
     }
   else
@@ -743,6 +765,8 @@ valent_device_set_paired (ValentDevice *self,
     valent_device_set_error (self, NULL);
   valent_device_update_plugins (self);
   g_object_notify_by_pspec (G_OBJECT (self), properties [PROP_STATE]);
+
+  return TRUE;
 }
 
 static void
@@ -893,7 +917,8 @@ valent_device_handle_pair (ValentDevice *device,
       if (device->outgoing_pair > 0)
         {
           g_debug ("Pairing accepted by \"%s\"", device->name);
-          valent_device_set_paired (device, TRUE);
+          if (!valent_device_set_paired (device, TRUE))
+            valent_device_send_pair (device, FALSE);
         }
       else if (device->incoming_pair > 0)
         {
@@ -1041,6 +1066,7 @@ valent_device_sanitize_name (const char *name,
     ['('] = 1, [')'] = 1,
     ['['] = 1, [']'] = 1,
     ['<'] = 1, ['>'] = 1,
+    ['/'] = 1, ['\\'] = 1,
   };
   g_autoptr (GString) ret = NULL;
 
@@ -1227,8 +1253,10 @@ pair_action (GSimpleAction *action,
 
       device->pair_cooldown_until = 0;
       device->pair_request_count = 0;
-      valent_device_send_pair (device, TRUE);
-      valent_device_set_paired (device, TRUE);
+      if (valent_device_set_paired (device, TRUE))
+        valent_device_send_pair (device, TRUE);
+      else
+        valent_device_send_pair (device, FALSE);
     }
   else if (device->outgoing_pair > 0)
     {
@@ -1916,9 +1944,6 @@ valent_device_verify_channel (ValentDevice  *self,
 
   certificate_file = valent_context_get_config_file (self->context,
                                                      "certificate.pem");
-  if (!g_file_query_exists (certificate_file, NULL))
-    return TRUE;
-
   pinned = g_tls_certificate_new_from_file (g_file_peek_path (certificate_file), NULL);
   peer_cert = valent_channel_ref_peer_certificate (channel);
   peer_cn = peer_cert != NULL ? valent_certificate_get_common_name (peer_cert) : NULL;

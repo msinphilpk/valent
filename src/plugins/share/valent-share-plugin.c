@@ -1514,6 +1514,7 @@ valent_share_plugin_handle_url (ValentSharePlugin *self,
                                 const char        *url)
 {
   g_autoptr (GUri) uri = NULL;
+  const char *scheme = NULL;
   ValentDevice *device = NULL;
   const char *name = NULL;
   g_autoptr (GNotification) notification = NULL;
@@ -1526,9 +1527,17 @@ valent_share_plugin_handle_url (ValentSharePlugin *self,
   g_assert (url != NULL);
 
   uri = g_uri_parse (url, G_URI_FLAGS_NONE, NULL);
-  if (uri == NULL || g_uri_get_scheme (uri) == NULL)
+  scheme = uri != NULL ? g_uri_get_scheme (uri) : NULL;
+  if (scheme == NULL)
     {
       g_debug ("%s(): invalid URL \"%s\"", G_STRFUNC, url);
+      return;
+    }
+
+  if (g_ascii_strcasecmp (scheme, "http") != 0 &&
+      g_ascii_strcasecmp (scheme, "https") != 0)
+    {
+      g_debug ("%s(): rejecting unsupported URL scheme in \"%s\"", G_STRFUNC, url);
       return;
     }
 
