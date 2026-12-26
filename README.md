@@ -31,6 +31,8 @@ paired with Valent need to be paired again.
 * [Security review](doc/security-review.md) — LAN handshake, pairing, share
   handling, and residual risks
 * [Manual QA guide](doc/manual-qa.md) — per-DE checklist before beta releases
+* [Release checklist](doc/release-checklist.md) — version bumps, string freeze,
+  Flathub, and distro packaging notes
 
 ## Status
 

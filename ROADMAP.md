@@ -45,6 +45,11 @@ commits since 2026-03-15).
     all pass. `tsan` reported 0 ThreadSanitizer race warnings (28/73 passed;
     45 failed in the container because Podman's default system-call filter
     denies `personality(ADDR_NO_RANDOMIZE)`).
+  * Added [doc/release-checklist.md](doc/release-checklist.md) covering the
+    version-bump sequence, string freeze and translation checklist, stable
+    Flatpak/Flathub submission prep, distro packaging dependencies and
+    upstream conflict requirement, and pre-RC `abidiff` check.
+  * Pushed `49d22ae7`, `50f568d8`, `7ff6795a`, and `8f61f163` to `origin/main`.
 
 ### 2026-12-18 (session 11)
 
