@@ -24,10 +24,19 @@ valent-ms installs alongside upstream Valent: it has its own app ID
 (`io.github.msinphilpk.ValentMS`), settings and paired devices. Devices
 paired with Valent need to be paired again.
 
+## Documentation
+
+* [User guide & troubleshooting](doc/user-guide.md) — per-DE setup, firewall
+  ports, Flatpak overrides, discovery and certificate issues
+* [Security review](doc/security-review.md) — LAN handshake, pairing, share
+  handling, and residual risks
+* [Manual QA guide](doc/manual-qa.md) — per-DE checklist before beta releases
+
 ## Status
 
-This project is currently in alpha. It generally works as intended, but is still
-missing some features and may contain bugs.
+This project is currently in alpha, with Phase 0–3 implementation complete and
+manual desktop-environment QA remaining before `1.0.0.beta.1`. It generally
+works as intended, but may still contain bugs.
 
 ## Building
 

@@ -168,3 +168,11 @@ typelib
 evcode
 Ådahl
 tinysparql
+
+# CHANGELOG.md contributor handles
+coreyoconnor
+glerroo
+rrrrrrmb
+sungsphinx
+teohhanhui
+vixalien

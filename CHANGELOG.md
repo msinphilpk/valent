@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Renamed fork to `valent-ms` (`io.github.msinphilpk.ValentMS`) for side-by-side
+  installation with upstream Valent
+- `wayland` plugin with background clipboard sync (`ext-data-control-v1` /
+  `zwlr-data-control-v1`) and wlroots remote input (`zwp_virtual_keyboard_v1` /
+  `zwlr_virtual_pointer_v1`)
+- Built-in `statusnotifier` plugin exposing `org.kde.StatusNotifierItem` and
+  `com.canonical.dbusmenu` tray icon
+- Incoming `kdeconnect.notification.action`, `.reply`, and `.request` handling
+- Unpaired device removal/forgetting (`valent_device_manager_remove_device()`,
+  `device.remove`, and UI controls)
+- Suspend inhibition during active file transfers (`logind` and `libportal`)
+  and user-visible plugin error notifications/toasts
+- Written security review (`doc/security-review.md`), user guide and
+  troubleshooting docs (`doc/user-guide.md`), and Phase 1 manual QA guide
+  (`doc/manual-qa.md`)
+
+### Changed
+
+- Narrowed Flatpak sandbox permissions by removing `--socket=session-bus`,
+  `org.freedesktop.DBus`, and `org.freedesktop.Flatpak` in favor of explicit
+  `--talk-name`s with documented opt-in overrides
+- Regenerate expired local TLS certificates while preserving the device ID, and
+  enforce exact certificate pinning, TLS SNI device-ID checks, and expiry
+  reporting across LAN handshakes and device channels
+- Rate-limit pairing requests and incoming shares, sanitize incoming share
+  filenames and device-name path separators, restrict incoming share URLs to
+  `http`/`https`, fail closed if pinned certificates are missing or cannot be
+  written, and require confirmation (`share.accept` / `share.reject`) before
+  downloading files or opening incoming files and URLs
+- Share progress tracks bytes instead of file counts and reports only available
+  `GListModel` items
+- Improved MPRIS album art access in Flatpak (`:ro` cache mounts, `data:` URI
+  decoding, host-read fallback) and non-GNOME autostart (`StartupNotify=false`,
+  graceful missing Background portal handling)
+- Improved accessibility labels, keyboard close shortcuts (`<Control>w`), and
+  message bubble contrast
+- Updated `.github/SECURITY.md` with supported versions and response timelines
+
+### Fixed
+
+- Daemon abort on saving shared text, replayed notifications on reconnect, UDP
+  broadcasts tearing down live channels, and newer protocol version handling
+- Notification and telephony contact icons outside GNOME (`GFileIcon` caching)
+- Ignored window activation tokens when launching from the desktop shell
+- Missing `dex_init()` crash with `libdex` 1.2, `libei` 1.6 build failure,
+  `tinysparql` 3.11 SPARQL queries, and GTK 4.24 / libadwaita 1.10 UI test
+  issues
+- Flaky SMS/contacts teardown use-after-free, non-phone sender crash in
+  conversation page, group SMS thread queries, async SMS attachment I/O, and
+  telephony volume restoration
+- `ValentFdoNotifications` (`BecomeMonitor`) echo loop, D-Bus activation race,
+  `(sender, serial)` reply collisions, and `replaces_id` cleanup
+- Bugs uncovered by enabling `libwalbottle` fuzzing with ASan/UBSan (MPRIS,
+  device identity parsing, and telephony stream teardown)
+- SFTP existing-mount detection for KDE Connect ports 1739–1764
+
 ## [1.0.0.alpha.49] - 2025-11-17
 
 ### Added

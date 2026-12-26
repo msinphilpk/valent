@@ -5,11 +5,35 @@ SPDX-FileCopyrightText: No rights reserved
 
 # Roadmap to a Production Release
 
-Status as of 2026-12-18. The baseline is `1.0.0.alpha.50` on `main`, which is
+Status as of 2026-12-26. The baseline is `1.0.0.alpha.50` on `main`, which is
 identical to upstream `andyholmes/valent@df82168b` (upstream `main` has had no
 commits since 2026-03-15).
 
 ## Session log and next steps
+
+### 2026-12-26 (session 12)
+
+* Closed the Phase 2 written-review exit criterion with
+  [doc/security-review.md](doc/security-review.md) covering the LAN TLS
+  handshake, certificate pinning, pairing state machine, incoming share
+  handling, Flatpak sandbox, and fuzzing.
+* Resolved the 3 actionable follow-ups from the security review (with
+  regression coverage in `test-device` and `test-share-plugin`):
+  * Fail-closed `certificate.pem` persistence in `valent_device_set_paired()`
+    and missing-pin rejection in `valent_device_verify_channel()`.
+  * Restricted `valent_share_plugin_handle_url()` to `http` and `https`
+    schemes.
+  * Stripped `/` and `\` in `valent_device_sanitize_name()` so saved filename
+    prefixes in `share.save` are not truncated.
+* Started Phase 4 release-engineering prep without prematurely tagging
+  `1.0.0.beta.1` before Phase 1 live QA:
+  * Added [doc/user-guide.md](doc/user-guide.md) (per-DE matrix, autostart,
+    optional Flatpak overrides, firewall rules for `1716–1764` / `1714–1764`
+    TCP/UDP and `5353` UDP mDNS, discovery and certificate troubleshooting).
+  * Updated [CHANGELOG.md](CHANGELOG.md) `[Unreleased]` with all Phase 0–3
+    changes since `1.0.0.alpha.49`.
+  * Linked the user guide, security review, and manual QA guide from
+    [README.md](README.md) and updated its Status section.
 
 ### 2026-12-18 (session 11)
 
@@ -529,9 +553,11 @@ capability it doesn't implement.
       (depends on the Phase 2 permission work).
 - [ ] Distro packaging: Fedora (COPR, then official), Arch (AUR → extra),
       Debian/Ubuntu, nixpkgs (already packaged by the community).
-- [ ] User documentation: setup per DE, firewall ports (1714–1764 TCP/UDP),
-      and troubleshooting discovery (#1089-style reports).
-- [ ] Update the README "Status" section and badges.
+- [x] User documentation: setup per DE, firewall ports (1714–1764 TCP/UDP),
+      and troubleshooting discovery (#1089-style reports) — see
+      [doc/user-guide.md](doc/user-guide.md).
+- [x] Update the README "Status" section (badges deferred until Flatpak/CI
+      endpoints are set up).
 
 Release gates:
 
